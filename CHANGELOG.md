@@ -8,6 +8,14 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+### Fixed
+
+- Saving a document from the editor no longer corrupts `[[wiki-links]]`
+  whose target path contains a space or parentheses (for example
+  `[[my notes/foo bar]]` or `[[notes/foo (old)]]`). Such links were
+  written back as plain markdown links with an editor-internal `wiki:`
+  URL, which dropped them from links, backlinks and the graph.
+
 ## [0.16.0] - 2026-11-25
 
 ### Added

@@ -237,12 +237,19 @@ window.WikiCommon = (function () {
   // writer re-escapes it to \[\[path\|label\]\] (and the canvas smashes
   // path+label together). A real markdown link survives the round-trip.
   // wiki: is an editor-only scheme — rewritten back to [[ ]] before Save.
+  // The path is percent-encoded because a space ends a CommonMark link
+  // destination and "(...)" inside one parses as a link title;
+  // encodeURIComponent leaves parentheses alone, so they are encoded here.
+  function wikiHref(path) {
+    return "wiki:" + encodeVaultPath(path).replace(/\(/g, "%28").replace(/\)/g, "%29");
+  }
+
   function wikiBodyToEditor(text) {
     return mapProse(unescapeWikiMarkdown(text || ""), function (chunk) {
       return chunk.replace(/\[\[([^\]|\n]+)(?:\|([^\]\n]+))?\]\]/g, function (_, target, label) {
         var path = target.trim();
         var text = (label || target).trim();
-        return "[" + text + "](wiki:" + path + ")";
+        return "[" + text + "](" + wikiHref(path) + ")";
       });
     });
   }
