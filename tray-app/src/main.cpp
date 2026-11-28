@@ -1,5 +1,5 @@
 // wiki-tray: standalone KDE/X11 system-tray client for the wiki's
-// POST /mcp/agent endpoint. See /home/slayer/devel/wiki/.notes/tray-app-design.md.
+// POST /mcp/agent endpoint.
 
 #include "ChatWindow.h"
 #include "Config.h"
@@ -62,8 +62,7 @@ int main(int argc, char** argv) {
   SetTraceLogLevel(LOG_WARNING);
   // No FLAG_MSAA_4X_HINT, ever: on the NVIDIA driver, interactively
   // resizing a multisampled window triggers Xid 69 GPU errors that
-  // stall the compositor (see .notes/tray-app-design.md's M2 entry,
-  // same root cause fixed in /home/slayer/devel/alarmmap's d530849).
+  // stall the compositor.
   SetConfigFlags(FLAG_WINDOW_RESIZABLE);
   InitWindow(wikitray::ChatWindow::kWidth, wikitray::ChatWindow::kHeight, "Wiki Tray");
   SetWindowMinSize(wikitray::ChatWindow::kMinWidth, wikitray::ChatWindow::kMinHeight);
