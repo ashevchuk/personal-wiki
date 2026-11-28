@@ -954,7 +954,9 @@ void runServer(const std::string& serverName, const std::string& serverVersion,
             .with_string_param("type", "Document type, e.g. \"note\"", false)
             .with_string_param("visibility", "\"public\" or \"private\" (default private)", false)
             .with_array_param("tags", "Tags for this document", "string", false)
-            .with_string_param("due", "ISO8601 date (YYYY-MM-DD) for the calendar, or omit for none",
+            .with_string_param("due",
+                                "Calendar date: YYYY-MM-DD (all-day) or YYYY-MM-DDTHH:MM (24h, "
+                                "timed), or omit for none",
                                 false)
             .with_string_param("recur",
                                 "Recurrence rule for the calendar (see docs/calendar.md), or omit "
@@ -978,7 +980,8 @@ void runServer(const std::string& serverName, const std::string& serverVersion,
                                 "New \"public\"/\"private\" (omit to keep current)", false)
             .with_array_param("tags", "New tag list (omit to keep current)", "string", false)
             .with_string_param("due",
-                                "New ISO8601 due date, or \"\" to clear it (omit to keep current)",
+                                "New calendar date: YYYY-MM-DD (all-day) or YYYY-MM-DDTHH:MM "
+                                "(24h, timed), or \"\" to clear it (omit to keep current)",
                                 false)
             .with_string_param("recur",
                                 "New recurrence rule, or \"\" to clear it (omit to keep current)",

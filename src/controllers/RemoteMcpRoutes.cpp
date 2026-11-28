@@ -278,7 +278,9 @@ Json::Value buildToolsList(bool writeEnabled) {
       props["type"] = stringParam("Document type, e.g. \"note\"");
       props["visibility"] = stringParam("\"public\" or \"private\" (default private)");
       props["tags"] = stringArrayParam("Tags for this document");
-      props["due"] = stringParam("ISO8601 date (YYYY-MM-DD) for the calendar, or omit for none");
+      props["due"] = stringParam(
+          "Calendar date: YYYY-MM-DD (all-day) or YYYY-MM-DDTHH:MM (24h, timed), or omit for "
+          "none");
       props["recur"] =
           stringParam("Recurrence rule for the calendar (see docs/calendar.md), or omit for a "
                       "one-off");
@@ -298,7 +300,8 @@ Json::Value buildToolsList(bool writeEnabled) {
       props["visibility"] = stringParam("New \"public\"/\"private\" (omit to keep current)");
       props["tags"] = stringArrayParam("New tag list (omit to keep current)");
       props["due"] =
-          stringParam("New ISO8601 due date, or \"\" to clear it (omit to keep current)");
+          stringParam("New calendar date: YYYY-MM-DD (all-day) or YYYY-MM-DDTHH:MM (24h, "
+                      "timed), or \"\" to clear it (omit to keep current)");
       props["recur"] =
           stringParam("New recurrence rule, or \"\" to clear it (omit to keep current)");
       tools.append(toolSchema(

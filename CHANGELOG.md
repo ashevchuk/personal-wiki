@@ -8,6 +8,11 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+### Fixed
+
+- The MCP `create_document`/`update_document` tool descriptions now say
+  that `due` also accepts a time (`YYYY-MM-DDTHH:MM`), not only a date.
+
 ## [0.16.1] - 2026-11-28
 
 ### Fixed
