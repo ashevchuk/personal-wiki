@@ -426,7 +426,9 @@ window.WikiPages = window.WikiPages || {};
       '<label>Calendar event' +
       '<button type="button" id="f-schedule-btn" class="btn dtp-trigger">No due date</button>' +
       "</label>" +
-      '<label id="f-done-label" hidden>Done on <input type="date" id="f-done"></label>' +
+      '<label id="f-done-label" hidden>Done on' +
+      '<button type="button" id="f-done-btn" class="btn dtp-trigger">Not done</button>' +
+      "</label>" +
       "</div>" +
       '<div class="field-row">' +
       '<label>Description' +
@@ -542,11 +544,11 @@ window.WikiPages = window.WikiPages || {};
 
     // `done` only means something on a task (see FrontMatter.h), so the
     // field shows only for type "task" and is sent only then; otherwise
-    // the stored value is left alone. A stored value the date input can't
-    // show (one with a time part) is sent back unchanged unless edited.
+    // the stored value is left alone. A stored value with a time part is
+    // kept as is until a different date is picked.
     var doneLabel = document.getElementById("f-done-label");
-    var doneInput = document.getElementById("f-done");
-    var storedDone = data.done || "";
+    var doneBtn = document.getElementById("f-done-btn");
+    var currentDone = "";
     function isTaskType() {
       return typeInput.value.trim() === "task";
     }
@@ -554,13 +556,25 @@ window.WikiPages = window.WikiPages || {};
       doneLabel.hidden = !isTaskType();
     }
     function setDoneField(done) {
-      storedDone = done || "";
-      doneInput.value = storedDone.slice(0, 10);
+      currentDone = done || "";
+      doneBtn.textContent = currentDone
+        ? WikiDateTimePicker.formatSummary(currentDone.slice(0, 10), "")
+        : "Not done";
     }
     function currentDoneValue() {
-      return doneInput.value === storedDone.slice(0, 10) ? storedDone : doneInput.value;
+      return currentDone;
     }
-    setDoneField(storedDone);
+    doneBtn.addEventListener("click", function () {
+      WikiDateTimePicker.openDate({
+        value: currentDone.slice(0, 10),
+        title: "Done on",
+        clearLabel: "Not done",
+      }).then(function (picked) {
+        if (picked === null) return; // Cancel/Escape -- leave the existing value alone
+        if (picked !== currentDone.slice(0, 10)) setDoneField(picked);
+      });
+    });
+    setDoneField(data.done || "");
     ["input", "change", "blur"].forEach(function (ev) {
       typeInput.addEventListener(ev, refreshDoneField);
     });

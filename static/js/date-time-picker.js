@@ -19,7 +19,9 @@
 // WikiDialog's own promise-based confirm/prompt. formatSummary(due,
 // recur) renders the compact trigger-button label ("Oct 5, 2026 · 16:00
 // · Weekly", "No due date") so edit.js never has to know this file's
-// internal recurrence-DSL parsing.
+// internal recurrence-DSL parsing. openDate({value, title, clearLabel})
+// is the same dialog with only the calendar (a plain date, e.g. a task's
+// Done on): resolves to "YYYY-MM-DD", "" when cleared, or null on Cancel.
 window.WikiDateTimePicker = (function () {
   "use strict";
 
@@ -567,5 +569,60 @@ window.WikiDateTimePicker = (function () {
     });
   }
 
-  return { open: open, formatSummary: formatSummary, createCalendarWidget: createCalendarWidget };
+  function openDate(current) {
+    return new Promise(function (resolve) {
+      var selected = current.value || null;
+      var finished = false;
+      var dialog = el("dialog", { class: "wiki-dialog date-time-picker-dialog" });
+      dialog.setAttribute("aria-labelledby", "dtp-date-title");
+
+      function finish(result) {
+        if (finished) return;
+        finished = true;
+        if (dialog.open) dialog.close();
+        if (dialog.parentNode) dialog.parentNode.removeChild(dialog);
+        resolve(result);
+      }
+
+      var calendar = createCalendarWidget({
+        initialIso: selected,
+        onSelect: function (iso) {
+          selected = iso;
+        },
+      });
+      var clearBtn = el("button", { type: "button", class: "dtp-clear", text: current.clearLabel || "Clear" });
+      clearBtn.addEventListener("click", function () {
+        finish("");
+      });
+      var cancelBtn = el("button", { type: "button", text: "Cancel" });
+      cancelBtn.addEventListener("click", function () {
+        finish(null);
+      });
+      var saveBtn = el("button", { type: "submit", class: "wiki-dialog-ok", text: "Save" });
+      var form = el("form", { method: "dialog" }, [
+        calendar.element,
+        el("div", { class: "wiki-dialog-actions" }, [clearBtn, cancelBtn, saveBtn]),
+      ]);
+      form.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        finish(selected || "");
+      });
+      dialog.addEventListener("cancel", function (ev) {
+        ev.preventDefault();
+        finish(null);
+      });
+
+      dialog.appendChild(el("h3", { id: "dtp-date-title", class: "dtp-title", text: current.title || "Date" }));
+      dialog.appendChild(form);
+      document.body.appendChild(dialog);
+      dialog.showModal();
+    });
+  }
+
+  return {
+    open: open,
+    openDate: openDate,
+    formatSummary: formatSummary,
+    createCalendarWidget: createCalendarWidget,
+  };
 })();
