@@ -61,43 +61,13 @@ Two edge cases:
 
 ## Tasks
 
-A document with `type: task` is a task: something that can be done or
-overdue, not just a date on the calendar. Anything else with a `due` date
-(a standup, a birthday) stays an event and is never overdue. A task without
-a `due` date is still a task — open until done, never overdue.
-
-Completion is one front-matter field, `done`:
-
-- **One-off task:** `done: 2026-12-04` means it was done on that date.
-  Without it the task is **open**, or **overdue** once `due` is in the past.
-- **Recurring task** (`recur` set): `done` means "closed through this date,
-  inclusive". With `due: 2026-01-05`, `recur: monthly`, `done: 2026-09-05`,
-  every occurrence through September is done; October and November, if they
-  are past, are overdue (2 missed), and December is next.
-
-Only a valid `YYYY-MM-DD` date counts (a time part is ignored); anything
-else reads as empty, so a typo leaves the task visible instead of hiding it.
-"Today" is the server's local date, and an occurrence becomes overdue the
-day after its date, not at its time.
-
-Marking a task done:
-
-- The **Done** button on the task's page. On a recurring task it names the
-  occurrence it closes ("Done for 2026-10-05") and closes exactly that one,
-  so a second click or a stale tab can't close the next month as well.
-- The edit form's **Done on** field (shown for `type: task` only). Clearing
-  it reopens the task.
-- `POST /api/documents/{path}/complete` with an optional
-  `{"occurrence": "YYYY-MM-DD"}` (admin, CSRF token required). Without
-  `occurrence`, a one-off task gets today's date and a recurring task closes
-  its earliest open occurrence; with it, a recurring task closes every
-  occurrence through that date. `done` never moves backwards here, and a
-  task that is already done is left alone.
-
-On the calendar, task chips show their status: done ones struck through,
-overdue ones highlighted, and an **Overdue** list above the grid gathers
-every overdue task, however far back. A `tasks:` query block lists tasks
-with their date and status (see [`query-blocks.md`](query-blocks.md)).
+A document with `type: task` is a task: something that can be open, overdue
+or done, not just a date. Anything else with a `due` date stays an event and
+is never overdue. On the calendar, task chips show their status (done ones
+struck through, overdue ones highlighted), and an **Overdue** list above the
+grid gathers every overdue task, however far back. How tasks work, how to
+mark them done and how recurring ones are closed one occurrence at a time:
+[`tasks.md`](tasks.md).
 
 ## Day view
 

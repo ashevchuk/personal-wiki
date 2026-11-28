@@ -104,7 +104,7 @@ first MCP client connection.
   document in the vault and parsing
   front matter itself. Each row's `kind` is `task` or `event`, and a task
   occurrence's `status` is `open`, `overdue` or `done` (see
-  [`docs/calendar.md`](calendar.md)'s "Tasks" section).
+  [`docs/tasks.md`](tasks.md)).
 
 All six tools are visibility-aware: a private document never appears in
 any result unless `[mcp].scope` in `config.toml` is `"admin"` (the
@@ -137,7 +137,7 @@ more tools:
   every field. It fails if `path` doesn't exist yet.
 - **complete_task**(path, occurrence?) — marks a `type: task` document
   done, the same operation as the web UI's Done button (see
-  [`docs/calendar.md`](calendar.md)'s "Tasks" section): a one-off task gets
+  [`docs/tasks.md`](tasks.md)): a one-off task gets
   today's date, a recurring task closes its earliest open occurrence, or
   every occurrence through `occurrence`. It never reopens anything; to
   reopen, `update_document` with `done: ""`. Fails on a document that is

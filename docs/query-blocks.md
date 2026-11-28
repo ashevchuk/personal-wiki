@@ -110,8 +110,8 @@ folder: projects/wiki-app/
 
 ## Tasks with `tasks:`
 
-`tasks:` lists `type: task` documents (see [`calendar.md`](calendar.md)'s
-"Tasks" section) — one row per task, with the date of its earliest open
+`tasks:` lists `type: task` documents (see [`tasks.md`](tasks.md)) — one
+row per task, with the date of its earliest open
 occurrence and its status: `open`, `overdue` (open, and that date is before
 today), or `done`. `open` includes overdue tasks; `overdue` shows only those.
 For a recurring task, the status column also says how many occurrences are

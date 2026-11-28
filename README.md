@@ -123,7 +123,8 @@ to touch.
 - Tasks: a document with `type: task` can be done or overdue. A recurring
   one (a monthly bill) is closed one occurrence at a time, so a missed
   month stays visible. A Done button on the page, an Overdue list on the
-  calendar, a `tasks:` query block, and the same over MCP.
+  calendar, a `tasks:` query block, and the same over MCP. See
+  [`docs/tasks.md`](docs/tasks.md).
 
 **Safety and operations**
 
