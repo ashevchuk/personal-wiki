@@ -109,6 +109,7 @@ ParsedDocument parseFrontMatter(std::string_view rawContent) {
   fm.updated = readScalarOr(doc["updated"], "");
   fm.due = readScalarOr(doc["due"], "");
   fm.recur = readScalarOr(doc["recur"], "");
+  fm.done = readScalarOr(doc["done"], "");
 
   // The one field where "parsed successfully but not what we expect"
   // must still collapse to the safe default, not pass through verbatim.
@@ -141,6 +142,7 @@ ImportedDocument parseForImport(std::string_view rawContent) {
   fields.description = readScalarIfPresent(doc["description"]);
   fields.due = readScalarIfPresent(doc["due"]);
   fields.recur = readScalarIfPresent(doc["recur"]);
+  fields.done = readScalarIfPresent(doc["done"]);
   if (const auto visibility = readScalarIfPresent(doc["visibility"])) {
     fields.visibility = (*visibility == "public") ? "public" : "private";
   }
@@ -155,9 +157,9 @@ ImportedDocument parseForImport(std::string_view rawContent) {
 
 namespace {
 
-constexpr std::array<std::string_view, 10> kModeledKeys = {
+constexpr std::array<std::string_view, 11> kModeledKeys = {
     "id",      "title",   "tags", "visibility", "type", "description",
-    "created", "updated", "due",  "recur"};
+    "created", "updated", "due",  "recur",      "done"};
 
 // Top-level entries of `existingRaw`'s front matter whose key FrontMatter
 // does not model, in file order. Empty when there is no usable block.
@@ -229,7 +231,7 @@ bool differsOnlyInId(std::string_view original, std::string_view rewritten,
   return a.id == newId && after.body == before.body && a.title == b.title &&
          a.tags == b.tags && a.visibility == b.visibility && a.type == b.type &&
          a.description == b.description && a.created == b.created && a.updated == b.updated &&
-         a.due == b.due && a.recur == b.recur;
+         a.due == b.due && a.recur == b.recur && a.done == b.done;
 }
 
 }  // namespace
@@ -260,6 +262,9 @@ std::string serializeFrontMatter(const FrontMatter& fm, const std::string& body,
   out << YAML::Key << "updated" << YAML::Value << fm.updated;
   out << YAML::Key << "due" << YAML::Value << fm.due;
   out << YAML::Key << "recur" << YAML::Value << fm.recur;
+  if (!fm.done.empty()) {
+    out << YAML::Key << "done" << YAML::Value << fm.done;
+  }
   for (const auto& [key, value] : unmodeledEntries(existingRaw, !fm.description.empty())) {
     out << YAML::Key << key << YAML::Value << value;
   }

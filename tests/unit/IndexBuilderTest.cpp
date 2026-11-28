@@ -2,6 +2,7 @@
 #include "index/FtsSearch.h"
 #include "index/IndexBuilder.h"
 #include "index/IndexUpdater.h"
+#include "index/Statement.h"
 #include "vault/FrontMatter.h"
 #include "vault/VaultRepository.h"
 
@@ -339,4 +340,26 @@ TEST_CASE("IndexUpdater::upsertOne refuses a uuid indexed for another path and "
   updater.upsertOne(entry);
   REQUIRE(updater.findPathByUuid(entry.uuid) == std::string("b.md"));
   REQUIRE(updater.findPathByUuid(kSharedId) == std::string("a.md"));
+}
+
+TEST_CASE("IndexBuilder::fullRescan stores a task's done value in done_at", "[IndexBuilder]") {
+  TempEnv env;
+  env.writeFile("t.md", "---\ntitle: T\ntype: task\ndue: 2026-12-05\ndone: 2026-12-04\n---\nb");
+  env.writeFile("n.md", "---\ntitle: N\n---\nb");
+
+  index::Database db(env.dbPath());
+  db.migrate();
+  index::IndexUpdater updater(db);
+  vault::VaultRepository vault(env.vaultRoot());
+  index::IndexBuilder builder(vault, updater);
+  builder.fullRescan();
+
+  auto doneAt = [&](const std::string& path) {
+    index::Statement stmt(db.handle(), "SELECT done_at FROM documents WHERE path = ?1;");
+    stmt.bind(1, path);
+    REQUIRE(stmt.step());
+    return stmt.columnText(0);
+  };
+  REQUIRE(doneAt("t.md") == "2026-12-04");
+  REQUIRE(doneAt("n.md").empty());
 }

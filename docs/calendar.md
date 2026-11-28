@@ -59,6 +59,46 @@ Two edge cases:
   the calendar. It degrades to treating the document as a one-off on its
   own `due` date instead.
 
+## Tasks
+
+A document with `type: task` is a task: something that can be done or
+overdue, not just a date on the calendar. Anything else with a `due` date
+(a standup, a birthday) stays an event and is never overdue. A task without
+a `due` date is still a task — open until done, never overdue.
+
+Completion is one front-matter field, `done`:
+
+- **One-off task:** `done: 2026-12-04` means it was done on that date.
+  Without it the task is **open**, or **overdue** once `due` is in the past.
+- **Recurring task** (`recur` set): `done` means "closed through this date,
+  inclusive". With `due: 2026-01-05`, `recur: monthly`, `done: 2026-09-05`,
+  every occurrence through September is done; October and November, if they
+  are past, are overdue (2 missed), and December is next.
+
+Only a valid `YYYY-MM-DD` date counts (a time part is ignored); anything
+else reads as empty, so a typo leaves the task visible instead of hiding it.
+"Today" is the server's local date, and an occurrence becomes overdue the
+day after its date, not at its time.
+
+Marking a task done:
+
+- The **Done** button on the task's page. On a recurring task it names the
+  occurrence it closes ("Done for 2026-10-05") and closes exactly that one,
+  so a second click or a stale tab can't close the next month as well.
+- The edit form's **Done on** field (shown for `type: task` only). Clearing
+  it reopens the task.
+- `POST /api/documents/{path}/complete` with an optional
+  `{"occurrence": "YYYY-MM-DD"}` (admin, CSRF token required). Without
+  `occurrence`, a one-off task gets today's date and a recurring task closes
+  its earliest open occurrence; with it, a recurring task closes every
+  occurrence through that date. `done` never moves backwards here, and a
+  task that is already done is left alone.
+
+On the calendar, task chips show their status: done ones struck through,
+overdue ones highlighted, and an **Overdue** list above the grid gathers
+every overdue task, however far back. A `tasks:` query block lists tasks
+with their date and status (see [`query-blocks.md`](query-blocks.md)).
+
 ## Day view
 
 `/calendar`'s Day view is an hour-by-hour planner (00:00–23:00), not a flat
@@ -109,19 +149,22 @@ window — the expansion isn't limited to occurrences that happen to be
 generated after the document's own `due` date falls in range.
 
 The response shape is
-`{"events": [{"path", "title", "visibility", "date", "time"}, ...]}`, one
+`{"events": [{"path", "title", "visibility", "date", "time", "kind", "status"}, ...]}`, one
 entry per *occurrence* — a weekly event spanning the window appears once
 per week, not once per document. `time` is `"HH:MM"` for a timed event and
 `""` for an all-day one; on a recurring series, the clock time stays the
-same across every occurrence and only `date` moves.
+same across every occurrence and only `date` moves. `kind` is `"task"` or
+`"event"`; `status` is `"open"`, `"overdue"` or `"done"` for each task
+occurrence and `""` for an event.
 
 ## MCP
 
-`due` and `recur` are plain optional string arguments on the existing
-`create_document`/`update_document` tools (both stdio and remote HTTP) —
-no new tool was needed just for writing. The usual
-`update_document` partial-update rule applies: omit a field to keep its
-current value, or pass `""` to clear it.
+`due`, `recur` and `done` are plain optional string arguments on the
+existing `create_document`/`update_document` tools (both stdio and remote
+HTTP). The usual `update_document` partial-update rule applies: omit a field
+to keep its current value, or pass `""` to clear it. `complete_task(path,
+occurrence?)` does what the Done button does. `get_document` prints a
+document's `Due`, `Repeats`, `Done` and, for a task, `Status` lines.
 
 `get_calendar_events(start, end, folder?, tags?)` is a dedicated read
 tool, available over stdio, remote HTTP, and the in-app Draft/Chat agent —

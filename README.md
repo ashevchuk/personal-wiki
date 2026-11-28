@@ -120,6 +120,10 @@ to touch.
   schedule can reveal more than a single document's own visibility
   setting, the calendar is gated to the admin regardless of what any
   individual document is marked as.
+- Tasks: a document with `type: task` can be done or overdue. A recurring
+  one (a monthly bill) is closed one occurrence at a time, so a missed
+  month stays visible. A Done button on the page, an Overdue list on the
+  calendar, a `tasks:` query block, and the same over MCP.
 
 **Safety and operations**
 
@@ -221,7 +225,7 @@ Six read tools are always available: `search_documents`, `get_document`
 and incoming `Backlinks` — so an agent can follow the knowledge graph
 itself, one hop at a time, instead of re-deriving it from raw markdown
 text), `list_tags`, `list_documents`, `run_query`, `get_calendar_events`.
-`create_document`/`update_document` exist too, but only once
+`create_document`/`update_document`/`complete_task` exist too, but only once
 `[mcp].write_access` is turned on in `config.toml` (off by default); every
 write attempt, successful or not, lands in an audit log.
 

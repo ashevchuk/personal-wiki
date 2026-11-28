@@ -5,6 +5,7 @@
 #include <cctype>
 #include <chrono>
 #include <cstdio>
+#include <ctime>
 #include <functional>
 
 namespace wikicore::index {
@@ -130,6 +131,19 @@ chr::year_month_day advance(chr::year_month_day anchor, RecurrenceRule::Frequenc
   return anchor;  // unreachable, silences -Wreturn-type
 }
 
+// Upper bound on occurrences walked for one task's state. A daily series
+// reaches it after ~270 years, so it only stops a runaway, never a real
+// series; `missed` is then a lower bound.
+constexpr int kMaxTaskOccurrences = 100000;
+
+std::optional<chr::year_month_day> parseDoneDate(const std::string& done) {
+  return parseIsoDate(splitDateAndTime(done).date);
+}
+
+TaskStatus openOrOverdue(chr::year_month_day date, const std::optional<chr::year_month_day>& today) {
+  return today && date < *today ? TaskStatus::kOverdue : TaskStatus::kOpen;
+}
+
 void appendTagFilter(std::vector<std::string>& whereClauses,
                       std::vector<std::function<void(Statement&, int)>>& binders,
                       const std::vector<std::string>& tags) {
@@ -194,11 +208,101 @@ std::optional<RecurrenceRule> parseRecurrenceRule(const std::string& recur) {
   return rule;
 }
 
+std::string toString(TaskStatus status) {
+  switch (status) {
+    case TaskStatus::kOpen:
+      return "open";
+    case TaskStatus::kDone:
+      return "done";
+    case TaskStatus::kOverdue:
+      return "overdue";
+  }
+  return "open";  // unreachable, silences -Wreturn-type
+}
+
+bool isIsoDate(const std::string& s) { return parseIsoDate(s).has_value(); }
+
+std::string describeTaskState(const TaskState& state) {
+  switch (state.status) {
+    case TaskStatus::kDone:
+      return "done";
+    case TaskStatus::kOverdue:
+      return "overdue since " + state.nextOpenDate +
+             (state.missed > 1 ? " (" + std::to_string(state.missed) + " missed)" : "");
+    case TaskStatus::kOpen:
+      break;
+  }
+  return state.nextOpenDate.empty() ? "open (no due date)" : "open, next due " + state.nextOpenDate;
+}
+
+std::string scheduleSummary(const std::string& type, const std::string& due,
+                            const std::string& recur, const std::string& done,
+                            const std::string& today) {
+  std::string out;
+  if (!due.empty()) out += "Due: " + due + "\n";
+  if (!recur.empty()) out += "Repeats: " + recur + "\n";
+  if (!done.empty()) out += "Done: " + done + "\n";
+  if (type == kTaskType) {
+    out += "Status: " + describeTaskState(taskState(due, recur, done, today)) + "\n";
+  }
+  return out;
+}
+
+std::string localTodayIso() {
+  const std::time_t now = std::time(nullptr);
+  std::tm local{};
+  localtime_r(&now, &local);
+  char buf[16];
+  std::strftime(buf, sizeof(buf), "%Y-%m-%d", &local);
+  return buf;
+}
+
+TaskState taskState(const std::string& due, const std::string& recur, const std::string& done,
+                    const std::string& todayIso) {
+  const auto doneDate = parseDoneDate(done);
+  const auto today = parseIsoDate(todayIso);
+  const auto dueDate = parseIsoDate(splitDateAndTime(due).date);
+  const auto rule = parseRecurrenceRule(recur);
+
+  TaskState state;
+  if (!dueDate || !rule) {
+    if (doneDate) {
+      state.status = TaskStatus::kDone;
+      return state;
+    }
+    if (!dueDate) return state;  // no date: open, never overdue
+    state.nextOpenDate = formatIsoDate(*dueDate);
+    state.status = openOrOverdue(*dueDate, today);
+    state.missed = state.status == TaskStatus::kOverdue ? 1 : 0;
+    return state;
+  }
+
+  state.recurring = true;
+  const auto untilBound = rule->until.empty() ? std::nullopt : parseIsoDate(rule->until);
+  for (int occurrence = 0;
+       (rule->count == 0 || occurrence < rule->count) && occurrence < kMaxTaskOccurrences;
+       ++occurrence) {
+    const chr::year_month_day date = advance(*dueDate, rule->frequency, occurrence * rule->interval);
+    if (untilBound && date > *untilBound) break;
+    if (doneDate && date <= *doneDate) continue;
+    if (state.nextOpenDate.empty()) {
+      state.nextOpenDate = formatIsoDate(date);
+      state.status = openOrOverdue(date, today);
+    }
+    if (!today || date >= *today) break;
+    ++state.missed;
+  }
+  if (state.nextOpenDate.empty()) state.status = TaskStatus::kDone;  // series exhausted
+  return state;
+}
+
 std::vector<CalendarEvent> CalendarQueries::eventsBetween(const std::string& startDate,
                                                            const std::string& endDate,
                                                            bool includePrivate,
                                                            const std::string& folder,
-                                                           const std::vector<std::string>& tags) const {
+                                                           const std::vector<std::string>& tags,
+                                                           const std::string& todayIn) const {
+  const auto today = parseIsoDate(todayIn.empty() ? localTodayIso() : todayIn);
   const auto start = parseIsoDate(startDate);
   const auto end = parseIsoDate(endDate);
   if (!start || !end || *end < *start) return {};
@@ -231,7 +335,9 @@ std::vector<CalendarEvent> CalendarQueries::eventsBetween(const std::string& sta
   }
   appendTagFilter(whereClauses, binders, tags);
 
-  std::string sql = "SELECT d.path, d.title, d.visibility, d.due_at, d.recur FROM documents d WHERE ";
+  std::string sql =
+      "SELECT d.path, d.title, d.visibility, d.due_at, d.recur, d.doc_type, d.done_at "
+      "FROM documents d WHERE ";
   for (size_t i = 0; i < whereClauses.size(); ++i) {
     if (i) sql += " AND ";
     sql += whereClauses[i];
@@ -250,6 +356,16 @@ std::vector<CalendarEvent> CalendarQueries::eventsBetween(const std::string& sta
     const std::string visibility = stmt.columnText(2);
     const std::string dueAt = stmt.columnText(3);
     const std::string recur = stmt.columnText(4);
+    const bool isTask = stmt.columnText(5) == kTaskType;
+    const auto doneDate = parseDoneDate(stmt.columnText(6));
+    const std::string kind = isTask ? "task" : "event";
+    // A one-off is closed by any valid `done`; a recurring occurrence only
+    // when it falls on or before `done`.
+    auto statusOf = [&](chr::year_month_day date, bool recurring) -> std::string {
+      if (!isTask) return "";
+      if (doneDate && (!recurring || date <= *doneDate)) return toString(TaskStatus::kDone);
+      return toString(openOrOverdue(date, today));
+    };
 
     const auto parts = splitDateAndTime(dueAt);
     const auto due = parseIsoDate(parts.date);
@@ -261,7 +377,8 @@ std::vector<CalendarEvent> CalendarQueries::eventsBetween(const std::string& sta
       // filter outright -- see that filter's own comment on why a plain
       // string BETWEEN isn't safe once a time component exists.
       if (*due >= *start && *due <= *end) {
-        events.push_back(CalendarEvent{path, title, visibility, parts.date, time});
+        events.push_back(CalendarEvent{path, title, visibility, parts.date, time, kind,
+                                       statusOf(*due, false)});
       }
       continue;
     }
@@ -272,7 +389,8 @@ std::vector<CalendarEvent> CalendarQueries::eventsBetween(const std::string& sta
       // treating this document as a one-off on its own `due` date rather
       // than losing the event entirely.
       if (*due >= *start && *due <= *end) {
-        events.push_back(CalendarEvent{path, title, visibility, parts.date, time});
+        events.push_back(CalendarEvent{path, title, visibility, parts.date, time, kind,
+                                       statusOf(*due, false)});
       }
       continue;
     }
@@ -291,7 +409,8 @@ std::vector<CalendarEvent> CalendarQueries::eventsBetween(const std::string& sta
       if (untilBound && date > *untilBound) break;
       if (date > *end) break;  // series only moves forward -- nothing later will be in range either
       if (date >= *start) {
-        events.push_back(CalendarEvent{path, title, visibility, formatIsoDate(date), time});
+        events.push_back(CalendarEvent{path, title, visibility, formatIsoDate(date), time, kind,
+                                       statusOf(date, true)});
       }
     }
   }

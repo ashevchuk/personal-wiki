@@ -14,6 +14,12 @@ struct QueryResultRow {
   std::string visibility;
   std::string updatedAt;
   std::string tagsFlat;  // comma-separated, for display only
+  // `tasks:` rows only (empty / 0 otherwise): the task's earliest open
+  // occurrence date (or its `done` date once done), its status, and how
+  // many occurrences before today are not done.
+  std::string due;
+  std::string status;
+  int missed = 0;
 };
 
 // Deliberately not just "rows, empty on no match" -- a typo'd key (e.g.
@@ -56,9 +62,17 @@ class QueryBlocks {
   // must never be able to leak a private document's title/path to an
   // anonymous viewer just because the admin who wrote the block could
   // see it themselves at authoring time.
-  QueryBlockResult parseAndRun(const std::string& raw, bool includePrivate) const;
+  // `today` (YYYY-MM-DD) decides open vs overdue for `tasks:`; empty means
+  // the server's local date.
+  QueryBlockResult parseAndRun(const std::string& raw, bool includePrivate,
+                               const std::string& today = "") const;
 
  private:
+  QueryBlockResult runTasks(const std::string& filter, const std::vector<std::string>& tags,
+                            const std::string& folder, int limit, bool includePrivate,
+                            const std::string& today, bool showHeader,
+                            const std::vector<std::string>& columns) const;
+
   Database& db_;
   FtsSearch& ftsSearch_;
 };

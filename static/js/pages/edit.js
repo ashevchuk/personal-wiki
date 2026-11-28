@@ -426,6 +426,7 @@ window.WikiPages = window.WikiPages || {};
       '<label>Calendar event' +
       '<button type="button" id="f-schedule-btn" class="btn dtp-trigger">No due date</button>' +
       "</label>" +
+      '<label id="f-done-label" hidden>Done on <input type="date" id="f-done"></label>' +
       "</div>" +
       '<div class="field-row">' +
       '<label>Description' +
@@ -539,6 +540,31 @@ window.WikiPages = window.WikiPages || {};
       });
     });
 
+    // `done` only means something on a task (see FrontMatter.h), so the
+    // field shows only for type "task" and is sent only then; otherwise
+    // the stored value is left alone. A stored value the date input can't
+    // show (one with a time part) is sent back unchanged unless edited.
+    var doneLabel = document.getElementById("f-done-label");
+    var doneInput = document.getElementById("f-done");
+    var storedDone = data.done || "";
+    function isTaskType() {
+      return typeInput.value.trim() === "task";
+    }
+    function refreshDoneField() {
+      doneLabel.hidden = !isTaskType();
+    }
+    function setDoneField(done) {
+      storedDone = done || "";
+      doneInput.value = storedDone.slice(0, 10);
+    }
+    function currentDoneValue() {
+      return doneInput.value === storedDone.slice(0, 10) ? storedDone : doneInput.value;
+    }
+    setDoneField(storedDone);
+    ["input", "change", "blur"].forEach(function (ev) {
+      typeInput.addEventListener(ev, refreshDoneField);
+    });
+
     pathInput.value = isNew ? docPath : data.path;
     pathInput.readOnly = !isNew;
     titleInput.value = data.title || "";
@@ -548,6 +574,7 @@ window.WikiPages = window.WikiPages || {};
     setDueFields(data.due || "");
     setRecurFields(data.recur || "");
     visibilityInput.checked = data.visibility === "public";
+    refreshDoneField();
 
     createTypeahead(typeInput, "/api/nav/types", "type", "single");
     ["change", "blur"].forEach(function (ev) {
@@ -956,6 +983,7 @@ window.WikiPages = window.WikiPages || {};
         description: descriptionInput.value.trim(),
         due: currentDueValue(),
         recur: currentRecurValue(),
+        done: isTaskType() ? currentDoneValue() : null,
         tags: tagsInput.value
           .split(",")
           .map(function (t) {
@@ -1449,6 +1477,7 @@ window.WikiPages = window.WikiPages || {};
             typeInput.value = state.type || "";
             setDueFields(state.due || "");
             setRecurFields(state.recur || "");
+            refreshDoneField();
             tagsInput.value = state.tags || "";
             editor.setMarkdown(window.WikiCommon.wikiBodyToEditor(state.body || ""));
             lastEditorSelection = "";
@@ -1566,6 +1595,7 @@ window.WikiPages = window.WikiPages || {};
         visibility: visibilityInput.checked ? "public" : "private",
         body: window.WikiCommon.wikiBodyFromEditor(editor.getMarkdown()),
       };
+      if (isTaskType()) payload.done = currentDoneValue();
 
       var url = isNew
         ? basePath() + "/api/documents"
@@ -1705,8 +1735,10 @@ window.WikiPages = window.WikiPages || {};
               if (f.description !== undefined) descriptionInput.value = f.description;
               if (f.due !== undefined) setDueFields(f.due);
               if (f.recur !== undefined) setRecurFields(f.recur);
+              if (f.done !== undefined) setDoneField(f.done);
               if (f.visibility !== undefined) visibilityInput.checked = f.visibility === "public";
               if (f.tags !== undefined) tagsInput.value = f.tags.join(", ");
+              refreshDoneField();
               editor.setMarkdown(parsed.body);
               setStatus("Loaded " + file.name + ".", "ok");
             })

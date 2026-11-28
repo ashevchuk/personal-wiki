@@ -84,6 +84,8 @@ void registerCalendarRoutes(HttpAppFramework& app, CalendarQueries& calendar) {
           item["visibility"] = e.visibility;
           item["date"] = e.date;
           item["time"] = e.time;
+          item["kind"] = e.kind;
+          item["status"] = e.status;
           arr.append(item);
         }
         body["events"] = arr;

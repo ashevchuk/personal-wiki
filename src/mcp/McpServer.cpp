@@ -502,6 +502,8 @@ tool_handler makeGetDocumentHandler(vault::DocumentService& documents,
     out += "Visibility: " + record->frontMatter.visibility + "\n";
     out += "Type: " + record->frontMatter.type + "\n";
     out += "Updated: " + record->frontMatter.updated + "\n";
+    const vault::FrontMatter& fm = record->frontMatter;
+    out += index::scheduleSummary(fm.type, fm.due, fm.recur, fm.done, index::localTodayIso());
 
     // Direct neighbors only (one hop, both directions) -- lets an agent
     // decide for itself whether to follow a link via another get_document
@@ -590,11 +592,17 @@ tool_handler makeRunQueryHandler(index::QueryBlocks& queryBlocks,
     }
     json arr = json::array();
     for (const auto& row : result.rows) {
-      arr.push_back(json{{"path", row.path},
-                                 {"title", row.title},
-                                 {"visibility", row.visibility},
-                                 {"updatedAt", row.updatedAt},
-                                 {"tags", row.tagsFlat}});
+      json item{{"path", row.path},
+                {"title", row.title},
+                {"visibility", row.visibility},
+                {"updatedAt", row.updatedAt},
+                {"tags", row.tagsFlat}};
+      if (!row.status.empty()) {
+        item["due"] = row.due;
+        item["status"] = row.status;
+        item["missed"] = row.missed;
+      }
+      arr.push_back(std::move(item));
     }
     return textContent(arr.dump(2));
   };
@@ -628,7 +636,9 @@ tool_handler makeGetCalendarEventsHandler(index::CalendarQueries& calendarQuerie
                                  {"title", ev.title},
                                  {"visibility", ev.visibility},
                                  {"date", ev.date},
-                                 {"time", ev.time}});
+                                 {"time", ev.time},
+                                 {"kind", ev.kind},
+                                 {"status", ev.status}});
     }
     return textContent(arr.dump(2));
   };
@@ -668,6 +678,7 @@ tool_handler makeCreateDocumentHandler(vault::DocumentService& documents,
       input.type = params.value("type", std::string());
       input.due = params.value("due", std::string());
       input.recur = params.value("recur", std::string());
+      if (params.contains("done")) input.done = params.value("done", std::string());
       // Fail-safe-private applies here exactly as it does to a
       // human-authored save through the HTTP API — an LLM omitting
       // "visibility" (or getting the exact string wrong) must not
@@ -725,6 +736,7 @@ tool_handler makeUpdateDocumentHandler(vault::DocumentService& documents,
       input.type = params.value("type", existing.frontMatter.type);
       input.due = params.value("due", existing.frontMatter.due);
       input.recur = params.value("recur", existing.frontMatter.recur);
+      input.done = params.value("done", existing.frontMatter.done);
       input.visibility = params.value("visibility", existing.frontMatter.visibility);
       input.tags = existing.frontMatter.tags;
       if (params.contains("tags") && params["tags"].is_array()) {
@@ -746,6 +758,65 @@ tool_handler makeUpdateDocumentHandler(vault::DocumentService& documents,
       throw mcp_exception(error_code::invalid_params, std::string(kInvalidToolArguments));
     } catch (const std::exception& e) {
       auditLog.record("update_document", path, false, e.what());
+      throw mcp_exception(error_code::internal_error, e.what());
+    }
+  };
+}
+
+// Same operation as the web UI's Done button (DocumentService::
+// completeTask). A private task outside a "public"-scope server is
+// reported as not found, as get_document would.
+tool_handler makeCompleteTaskHandler(vault::DocumentService& documents,
+                                     index::McpAuditLog& auditLog, bool includePrivate) {
+  return [&documents, &auditLog, includePrivate](const json& params) -> json {
+    if (!params.contains("path") || !params["path"].is_string() ||
+        params["path"].get<std::string>().empty()) {
+      throw mcp_exception(error_code::invalid_params, "missing 'path'");
+    }
+    const std::string path = params["path"].get<std::string>();
+    std::optional<std::string> occurrence;
+    if (params.contains("occurrence")) {
+      if (!params["occurrence"].is_string()) {
+        auditLog.record("complete_task", path, false, "invalid arguments");
+        throw mcp_exception(error_code::invalid_params, std::string(kInvalidToolArguments));
+      }
+      occurrence = params["occurrence"].get<std::string>();
+    }
+
+    try {
+      const vault::FrontMatter before = documents.get(path).frontMatter;
+      if (!includePrivate && before.visibility != "public") {
+        throw vault::DocumentNotFoundError(path);
+      }
+      const std::string& doneBefore = before.done;
+      const auto rec = documents.completeTask(path, occurrence);
+      const vault::FrontMatter& fm = rec.frontMatter;
+      const std::string state = index::describeTaskState(
+          index::taskState(fm.due, fm.recur, fm.done, index::localTodayIso()));
+      if (fm.done == doneBefore) {
+        auditLog.record("complete_task", rec.path, true, "unchanged");
+        return textContent("Nothing to close in " + rec.path + " (" + state + ")");
+      }
+      auditLog.record("complete_task", rec.path, true, "done: " + fm.done);
+      return textContent("Closed " + rec.path + " through " + fm.done + " (now " + state + ")");
+    } catch (const vault::DocumentNotFoundError&) {
+      auditLog.record("complete_task", path, false, "document not found");
+      throw mcp_exception(error_code::invalid_params, "document not found: " + path);
+    } catch (const vault::PathTraversalError&) {
+      auditLog.record("complete_task", path, false, "path traversal rejected");
+      throw mcp_exception(error_code::invalid_params, "invalid path");
+    } catch (const vault::NotATaskError&) {
+      auditLog.record("complete_task", path, false, "not a task");
+      throw mcp_exception(error_code::invalid_params,
+                          "not a task: only a document with type \"task\" can be completed");
+    } catch (const vault::InvalidTaskCompletionError& e) {
+      auditLog.record("complete_task", path, false, e.what());
+      throw mcp_exception(error_code::invalid_params, e.what());
+    } catch (const std::filesystem::filesystem_error& e) {
+      auditLog.record("complete_task", path, false, e.what());
+      throw mcp_exception(error_code::invalid_params, "invalid path");
+    } catch (const std::exception& e) {
+      auditLog.record("complete_task", path, false, e.what());
       throw mcp_exception(error_code::internal_error, e.what());
     }
   };
@@ -962,6 +1033,7 @@ void runServer(const std::string& serverName, const std::string& serverVersion,
                                 "Recurrence rule for the calendar (see docs/calendar.md), or omit "
                                 "for a one-off",
                                 false)
+            .with_string_param("done", mcp::kDoneParamDescription, false)
             .build();
     srv.register_tool(createDocumentTool,
                        makeCreateDocumentHandler(documents, auditLog, lazyProvider));
@@ -986,9 +1058,22 @@ void runServer(const std::string& serverName, const std::string& serverVersion,
             .with_string_param("recur",
                                 "New recurrence rule, or \"\" to clear it (omit to keep current)",
                                 false)
+            .with_string_param("done",
+                                "New task completion date (see create_document), or \"\" to "
+                                "reopen the task (omit to keep current)",
+                                false)
             .build();
     srv.register_tool(updateDocumentTool,
                        makeUpdateDocumentHandler(documents, auditLog, lazyProvider));
+
+    tool completeTaskTool =
+        tool_builder("complete_task")
+            .with_description(mcp::kCompleteTaskDescription)
+            .with_string_param("path", "Vault-relative path of the task document", true)
+            .with_string_param("occurrence", mcp::kCompleteTaskOccurrenceDescription, false)
+            .build();
+    srv.register_tool(completeTaskTool,
+                       makeCompleteTaskHandler(documents, auditLog, includePrivate));
 
     tool attachFileTool =
         tool_builder("attach_file")

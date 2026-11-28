@@ -46,6 +46,9 @@ void registerQueryRoutes(HttpAppFramework& app, QueryBlocks& queryBlocks) {
           item["visibility"] = row.visibility;
           item["updatedAt"] = row.updatedAt;
           item["tags"] = row.tagsFlat;
+          item["due"] = row.due;
+          item["status"] = row.status;
+          item["missed"] = row.missed;
           rows.append(item);
         }
         body["rows"] = rows;

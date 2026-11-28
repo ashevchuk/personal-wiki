@@ -300,3 +300,31 @@ TEST_CASE("A hand-written non-scalar description survives a save with an empty d
   REQUIRE(parseFrontMatter(replaced).frontMatter.description == "now a string");
   REQUIRE(replaced.find("short:") == std::string::npos);
 }
+
+TEST_CASE("FrontMatter done: parsed, written only when non-empty, round-trips",
+          "[FrontMatter]") {
+  const auto parsed =
+      parseFrontMatter("---\ntitle: T\ntype: task\ndue: 2026-12-05\ndone: 2026-12-04\n---\nb\n");
+  REQUIRE(parsed.frontMatter.done == "2026-12-04");
+
+  FrontMatter fm = parsed.frontMatter;
+  REQUIRE(parseFrontMatter(serializeFrontMatter(fm, "b\n")).frontMatter.done == "2026-12-04");
+
+  fm.done.clear();
+  REQUIRE(serializeFrontMatter(fm, "b\n").find("done") == std::string::npos);
+
+  REQUIRE(parseFrontMatter("---\ntitle: T\n---\nb\n").frontMatter.done.empty());
+}
+
+TEST_CASE("FrontMatter done is modeled: clearing it removes a hand-written key", "[FrontMatter]") {
+  const std::string existing = "---\ntitle: T\ntype: task\ndone: 2026-12-04\n---\nb\n";
+  FrontMatter fm = parseFrontMatter(existing).frontMatter;
+  fm.done.clear();
+  REQUIRE(serializeFrontMatter(fm, "b\n", existing).find("done") == std::string::npos);
+}
+
+TEST_CASE("parseForImport reads done only when the key is present", "[FrontMatter]") {
+  REQUIRE(parseForImport("---\ndone: 2026-12-04\n---\nb\n").fields.done ==
+          std::string("2026-12-04"));
+  REQUIRE_FALSE(parseForImport("---\ntitle: T\n---\nb\n").fields.done.has_value());
+}

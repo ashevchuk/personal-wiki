@@ -8,6 +8,26 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+### Added
+
+- Tasks: a document with `type: task` can be marked done through a new
+  `done` front-matter field. A one-off task is open, overdue or done; a
+  recurring task is closed one occurrence at a time (`done` is the date it
+  is closed through), so missed occurrences stay visible.
+- Done button on a task's page, a "Done on" field in the editor, status
+  styling on calendar chips and an Overdue list above the calendar.
+- `tasks: open|overdue|done|all` query blocks, with new `due` and `status`
+  columns.
+- MCP: `complete_task` tool and a `done` argument on
+  `create_document`/`update_document` (stdio and remote);
+  `get_calendar_events` rows carry `kind` and `status`; `get_document`
+  shows a document's due date, recurrence, completion and task status.
+  The remote agent endpoint can create dated and recurring tasks and
+  complete them.
+- `POST /api/documents/{path}/complete`; `GET /api/calendar` events carry
+  `kind` and `status`; `GET /api/documents/{path}` includes a computed
+  `task` object for tasks.
+
 ### Fixed
 
 - The MCP `create_document`/`update_document` tool descriptions now say

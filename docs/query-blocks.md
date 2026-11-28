@@ -35,8 +35,9 @@ Save the document, view it, and the block becomes a real table: Title / Tags
 | `search` | Free text — full-text search, same engine as the main search page | `search: beet soup` |
 | `todos` | `open`, `done`, or `all` — GFM task-list lines (`- [ ] text`), not documents | `todos: open` |
 | `links` | `true` — external `[label](https://...)` links embedded in a document, not documents | `links: true` |
+| `tasks` | `open`, `overdue`, `done`, or `all` — `type: task` documents with their date and status (`open` includes overdue) | `tasks: overdue` |
 | `header` | `false` — hide the table's header row (default: `true`). Presentation only | `header: false` |
-| `columns` | Which columns to show and in what order, from `title`, `tags`, `updated` (default: all three). Presentation only | `columns: title, updated` |
+| `columns` | Which columns to show and in what order, from `title`, `tags`, `updated`, `due`, `status` (default: `title, tags, updated`; for `tasks:`, `title, due, status, tags`). Presentation only | `columns: title, updated` |
 
 Combine as many as you want — each line is a separate filter, all ANDed
 together. Unrecognized keys, a key repeated on two lines, or a value outside
@@ -104,6 +105,28 @@ todos: open
 ```query
 todos: open
 folder: projects/wiki-app/
+```
+````
+
+## Tasks with `tasks:`
+
+`tasks:` lists `type: task` documents (see [`calendar.md`](calendar.md)'s
+"Tasks" section) — one row per task, with the date of its earliest open
+occurrence and its status: `open`, `overdue` (open, and that date is before
+today), or `done`. `open` includes overdue tasks; `overdue` shows only those.
+For a recurring task, the status column also says how many occurrences are
+missed. A done task shows the date it was closed.
+
+Rows are always ordered the same way: overdue first, then open by date
+(tasks without a date last), then done, most recently closed first. `tag`,
+`folder`, and `limit` filter as usual. `type` is implied, and `type`,
+`sort`, `order`, `orphans`, `search`, `todos`, and `links` are a parse error
+when combined with `tasks`.
+
+````
+```query
+tasks: open
+folder: projects/earth-meter/
 ```
 ````
 

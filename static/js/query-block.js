@@ -57,11 +57,29 @@ window.WikiQueryBlock = (function () {
   }
 
   var DEFAULT_COLUMNS = ["title", "tags", "updated"];
-  var COLUMN_LABELS = { title: "Title", tags: "Tags", updated: "Updated" };
+  var COLUMN_LABELS = {
+    title: "Title",
+    tags: "Tags",
+    updated: "Updated",
+    due: "Due",
+    status: "Status",
+  };
+  var STATUS_LABELS = { open: "Open", overdue: "Overdue", done: "Done" };
+
+  function renderStatus(row) {
+    var label = STATUS_LABELS[row.status];
+    if (!label) return "";
+    if (row.status === "overdue" && row.missed > 1) label += " (" + row.missed + " missed)";
+    return (
+      '<span class="task-status task-status-' + row.status + '">' + escapeHtml(label) + "</span>"
+    );
+  }
 
   function renderCell(column, row) {
     if (column === "tags") return escapeHtml(row.tags || "");
     if (column === "updated") return formatUpdated(row.updatedAt);
+    if (column === "due") return escapeHtml(row.due || "");
+    if (column === "status") return renderStatus(row);
     // `links: true` rows carry the external URL itself in `path` (see
     // QueryBlocks.cpp's own comment on that key) -- link straight to
     // it, not through this app's own /d/{path} document-view route.

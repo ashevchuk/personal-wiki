@@ -284,6 +284,7 @@ Json::Value buildToolsList(bool writeEnabled) {
       props["recur"] =
           stringParam("Recurrence rule for the calendar (see docs/calendar.md), or omit for a "
                       "one-off");
+      props["done"] = stringParam(mcp::kDoneParamDescription);
       tools.append(toolSchema(
           "create_document",
           "Create a new document in the wiki. Fails if a document already "
@@ -304,11 +305,20 @@ Json::Value buildToolsList(bool writeEnabled) {
                       "timed), or \"\" to clear it (omit to keep current)");
       props["recur"] =
           stringParam("New recurrence rule, or \"\" to clear it (omit to keep current)");
+      props["done"] = stringParam(
+          "New task completion date (see create_document), or \"\" to reopen the task (omit "
+          "to keep current)");
       tools.append(toolSchema(
           "update_document",
           "Update an existing document. Any field left out keeps its current "
           "value -- this is a partial update, not a full replace.",
           props, {"path"}));
+    }
+    {
+      Json::Value props;
+      props["path"] = stringParam("Vault-relative path of the task document");
+      props["occurrence"] = stringParam(mcp::kCompleteTaskOccurrenceDescription);
+      tools.append(toolSchema("complete_task", mcp::kCompleteTaskDescription, props, {"path"}));
     }
     {
       Json::Value props;
@@ -457,6 +467,8 @@ Json::Value handleGetDocument(DocumentService& documents, IndexUpdater& indexUpd
   out += "Visibility: " + record->frontMatter.visibility + "\n";
   out += "Type: " + record->frontMatter.type + "\n";
   out += "Updated: " + record->frontMatter.updated + "\n";
+  const FrontMatter& fm = record->frontMatter;
+  out += scheduleSummary(fm.type, fm.due, fm.recur, fm.done, localTodayIso());
 
   // Same one-hop-both-directions shape as the stdio transport's
   // get_document (McpServer.cpp) -- kept in sync by hand, see this file's
@@ -545,6 +557,11 @@ Json::Value handleRunQuery(QueryBlocks& queryBlocks, const Json::Value& args) {
     j["visibility"] = row.visibility;
     j["updatedAt"] = row.updatedAt;
     j["tags"] = row.tagsFlat;
+    if (!row.status.empty()) {
+      j["due"] = row.due;
+      j["status"] = row.status;
+      j["missed"] = row.missed;
+    }
     arr.append(j);
   }
   Json::StreamWriterBuilder writer;
@@ -578,6 +595,8 @@ Json::Value handleGetCalendarEvents(CalendarQueries& calendarQueries, const Json
     j["visibility"] = ev.visibility;
     j["date"] = ev.date;
     j["time"] = ev.time;
+    j["kind"] = ev.kind;
+    j["status"] = ev.status;
     arr.append(j);
   }
   Json::StreamWriterBuilder writer;
@@ -603,6 +622,7 @@ Json::Value handleCreateDocument(DocumentService& documents, McpAuditLog& auditL
   input.type = args.get("type", "").asString();
   input.due = args.get("due", "").asString();
   input.recur = args.get("recur", "").asString();
+  if (args.isMember("done")) input.done = args["done"].asString();
   input.visibility = args.get("visibility", "private").asString();
   if (args.isMember("tags") && args["tags"].isArray()) {
     for (const auto& t : args["tags"]) {
@@ -656,6 +676,7 @@ Json::Value handleUpdateDocument(DocumentService& documents, McpAuditLog& auditL
     input.type = args.get("type", existing.frontMatter.type).asString();
     input.due = args.get("due", existing.frontMatter.due).asString();
     input.recur = args.get("recur", existing.frontMatter.recur).asString();
+    input.done = args.get("done", existing.frontMatter.done).asString();
     input.visibility = args.get("visibility", existing.frontMatter.visibility).asString();
     input.tags = existing.frontMatter.tags;
     if (args.isMember("tags") && args["tags"].isArray()) {
@@ -685,6 +706,53 @@ Json::Value handleUpdateDocument(DocumentService& documents, McpAuditLog& auditL
     return toolTextResult(std::string(mcp::kInvalidToolArguments), true);
   } catch (const std::exception& e) {
     auditLog.record("remote:update_document", path, false, e.what(), tokenLabel);
+    return toolTextResult(e.what(), true);
+  }
+}
+
+// Same operation as the web UI's Done button and the stdio complete_task
+// (DocumentService::completeTask).
+Json::Value handleCompleteTask(DocumentService& documents, McpAuditLog& auditLog,
+                                const Json::Value& args, const std::string& tokenLabel) {
+  if (!args.isMember("path") || !args["path"].isString() || args["path"].asString().empty()) {
+    return toolTextResult("missing 'path'", true);
+  }
+  const std::string path = args["path"].asString();
+  std::optional<std::string> occurrence;
+  if (args.isMember("occurrence")) occurrence = args["occurrence"].asString();
+
+  try {
+    const std::string doneBefore = documents.get(path).frontMatter.done;
+    const auto rec = documents.completeTask(path, occurrence);
+    const FrontMatter& fm = rec.frontMatter;
+    const std::string state =
+        describeTaskState(taskState(fm.due, fm.recur, fm.done, localTodayIso()));
+    if (fm.done == doneBefore) {
+      auditLog.record("remote:complete_task", rec.path, true, "unchanged", tokenLabel);
+      return toolTextResult("Nothing to close in " + rec.path + " (" + state + ")");
+    }
+    auditLog.record("remote:complete_task", rec.path, true, "done: " + fm.done, tokenLabel);
+    return toolTextResult("Closed " + rec.path + " through " + fm.done + " (now " + state + ")");
+  } catch (const DocumentNotFoundError&) {
+    auditLog.record("remote:complete_task", path, false, "document not found", tokenLabel);
+    return toolTextResult("document not found: " + path, true);
+  } catch (const PathTraversalError&) {
+    auditLog.record("remote:complete_task", path, false, "path traversal rejected", tokenLabel);
+    return toolTextResult("invalid path", true);
+  } catch (const NotATaskError&) {
+    auditLog.record("remote:complete_task", path, false, "not a task", tokenLabel);
+    return toolTextResult("not a task: only a document with type \"task\" can be completed",
+                          true);
+  } catch (const InvalidTaskCompletionError& e) {
+    auditLog.record("remote:complete_task", path, false, e.what(), tokenLabel);
+    return toolTextResult(e.what(), true);
+  } catch (const std::filesystem::filesystem_error& e) {
+    // See handleCreateDocument's identical catch for why this can't fall
+    // through to the generic e.what() catch below.
+    auditLog.record("remote:complete_task", path, false, e.what(), tokenLabel);
+    return toolTextResult("invalid path", true);
+  } catch (const std::exception& e) {
+    auditLog.record("remote:complete_task", path, false, e.what(), tokenLabel);
     return toolTextResult(e.what(), true);
   }
 }
@@ -932,6 +1000,10 @@ void registerRemoteMcpRoutes(HttpAppFramework& app, McpRemoteConfig& remoteConfi
               result = settings.writeEnabled
                            ? handleUpdateDocument(documents, auditLog, args, tokenMatch.label)
                            : toolTextResult("write access is disabled for remote MCP", true);
+            } else if (toolName == "complete_task") {
+              result = settings.writeEnabled
+                           ? handleCompleteTask(documents, auditLog, args, tokenMatch.label)
+                           : toolTextResult("write access is disabled for remote MCP", true);
             } else if (toolName == "attach_file") {
               result = settings.writeEnabled
                            ? handleAttachFile(documents, attachments, auditLog, args,
@@ -948,6 +1020,7 @@ void registerRemoteMcpRoutes(HttpAppFramework& app, McpRemoteConfig& remoteConfi
           } catch (const Json::Exception&) {
             const bool isWriteTool = toolName == "create_document" ||
                                      toolName == "update_document" ||
+                                     toolName == "complete_task" ||
                                      toolName == "attach_file" ||
                                      toolName == "attach_file_begin";
             if (isWriteTool) {

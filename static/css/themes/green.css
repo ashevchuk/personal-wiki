@@ -1949,6 +1949,54 @@ pre code[class*="language-"] {
   color: var(--error);
 }
 
+/* Task status (type: task documents): badges on the view page, in
+   `tasks:` query tables and the calendar's overdue list; chip states on
+   the calendar grid. */
+.task-status {
+  display: inline-block;
+  font-size: 0.85em;
+  padding: 0 0.4em;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  color: var(--fg-dim);
+}
+.task-status-overdue {
+  color: var(--error);
+  border-color: var(--error);
+}
+.task-status-done {
+  color: var(--ok);
+  border-color: var(--ok);
+}
+.task-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0.4rem 0 0.8rem;
+}
+.calendar-event.task-overdue {
+  color: var(--error);
+  box-shadow: inset 2px 0 0 var(--error);
+}
+.calendar-event.task-done {
+  color: var(--fg-dim);
+  text-decoration: line-through;
+}
+.calendar-overdue {
+  margin: 0 0 0.8rem;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--error);
+  border-radius: 3px;
+}
+.calendar-overdue-label {
+  color: var(--error);
+  font-weight: bold;
+}
+.calendar-overdue ul {
+  margin: 0.2rem 0 0;
+  padding-left: 1.2rem;
+}
+
 .calendar-view-toggle {
   display: inline-flex;
   gap: 0.3rem;

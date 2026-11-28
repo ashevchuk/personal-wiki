@@ -590,3 +590,124 @@ TEST_CASE("DocumentService description: unset input keeps it on update, set inpu
   none.title = "N";
   REQUIRE(svc.create("n.md", none).frontMatter.description.empty());
 }
+
+TEST_CASE("DocumentService done: unset input keeps it on update, set input replaces it",
+          "[DocumentService]") {
+  TempEnv env;
+  index::Database db(env.dbPath());
+  db.migrate();
+  index::IndexUpdater indexUpdater(db);
+  index::SnapshotStore snapshots(db);
+  vault::VaultRepository repo(env.vaultRoot());
+  vault::DocumentService svc(repo, indexUpdater, snapshots);
+
+  vault::DocumentInput input;
+  input.title = "Pay internet";
+  input.type = "task";
+  input.due = "2026-12-05";
+  input.done = "2026-12-04";
+  REQUIRE(svc.create("t.md", input).frontMatter.done == "2026-12-04");
+
+  vault::DocumentInput untouched;
+  untouched.title = "Pay internet";
+  untouched.type = "task";
+  untouched.due = "2026-12-05";
+  untouched.body = "edited";
+  svc.update("t.md", untouched);
+  REQUIRE(svc.get("t.md").frontMatter.done == "2026-12-04");
+
+  untouched.done = "";
+  svc.update("t.md", untouched);
+  REQUIRE(svc.get("t.md").frontMatter.done.empty());
+
+  vault::DocumentInput none;
+  none.title = "N";
+  REQUIRE(svc.create("n.md", none).frontMatter.done.empty());
+}
+
+namespace {
+
+struct TaskFixture {
+  TempEnv env;
+  index::Database db{env.dbPath()};
+  bool migrated = (db.migrate(), true);
+  index::IndexUpdater indexUpdater{db};
+  index::SnapshotStore snapshots{db};
+  vault::VaultRepository repo{env.vaultRoot()};
+  vault::DocumentService svc{repo, indexUpdater, snapshots};
+
+  void makeTask(const std::string& path, const std::string& due, const std::string& recur,
+                const std::string& done, const std::string& type = "task") {
+    vault::DocumentInput input;
+    input.title = path;
+    input.type = type;
+    input.due = due;
+    input.recur = recur;
+    input.done = done;
+    input.body = "notes";
+    svc.create(path, input);
+  }
+  std::string done(const std::string& path) { return svc.get(path).frontMatter.done; }
+};
+
+}  // namespace
+
+TEST_CASE("completeTask: one-off task gets today, or the given date, once",
+          "[DocumentService]") {
+  TaskFixture f;
+  f.makeTask("a.md", "2026-12-05", "", "");
+  f.svc.completeTask("a.md", std::nullopt, "2026-11-28");
+  REQUIRE(f.done("a.md") == "2026-11-28");
+
+  f.svc.completeTask("a.md", std::nullopt, "2026-12-10");
+  REQUIRE(f.done("a.md") == "2026-11-28");
+
+  f.makeTask("b.md", "", "", "");
+  f.svc.completeTask("b.md", std::string("2026-11-20"), "2026-11-28");
+  REQUIRE(f.done("b.md") == "2026-11-20");
+  REQUIRE(f.svc.get("b.md").body == "notes");
+}
+
+TEST_CASE("completeTask: recurring task closes one occurrence per call", "[DocumentService]") {
+  TaskFixture f;
+  f.makeTask("rent.md", "2026-01-05", "monthly", "2026-09-05");
+  f.svc.completeTask("rent.md", std::nullopt, "2026-11-28");
+  REQUIRE(f.done("rent.md") == "2026-10-05");
+  f.svc.completeTask("rent.md", std::nullopt, "2026-11-28");
+  REQUIRE(f.done("rent.md") == "2026-11-05");
+  // Paying ahead closes the upcoming one too.
+  f.svc.completeTask("rent.md", std::nullopt, "2026-11-28");
+  REQUIRE(f.done("rent.md") == "2026-12-05");
+}
+
+TEST_CASE("completeTask: an explicit occurrence closes through it, never backwards",
+          "[DocumentService]") {
+  TaskFixture f;
+  f.makeTask("rent.md", "2026-01-05", "monthly", "2026-08-05");
+  f.svc.completeTask("rent.md", std::string("2026-11-05"), "2026-11-28");
+  REQUIRE(f.done("rent.md") == "2026-11-05");
+  f.svc.completeTask("rent.md", std::string("2026-10-05"), "2026-11-28");
+  REQUIRE(f.done("rent.md") == "2026-11-05");
+}
+
+TEST_CASE("completeTask: an exhausted series is left alone", "[DocumentService]") {
+  TaskFixture f;
+  f.makeTask("three.md", "2026-01-05", "monthly;count=3", "2026-03-05");
+  f.svc.completeTask("three.md", std::nullopt, "2026-11-28");
+  REQUIRE(f.done("three.md") == "2026-03-05");
+}
+
+TEST_CASE("completeTask: rejects non-tasks, bad dates, and missing documents",
+          "[DocumentService]") {
+  TaskFixture f;
+  f.makeTask("event.md", "2026-12-05", "", "", "note");
+  REQUIRE_THROWS_AS(f.svc.completeTask("event.md"), vault::NotATaskError);
+  REQUIRE(f.done("event.md").empty());
+
+  f.makeTask("t.md", "2026-12-05", "", "");
+  REQUIRE_THROWS_AS(f.svc.completeTask("t.md", std::string("tomorrow")),
+                    vault::InvalidTaskCompletionError);
+  REQUIRE(f.done("t.md").empty());
+
+  REQUIRE_THROWS_AS(f.svc.completeTask("missing.md"), vault::DocumentNotFoundError);
+}

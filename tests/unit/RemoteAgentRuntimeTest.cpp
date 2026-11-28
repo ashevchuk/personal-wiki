@@ -268,3 +268,75 @@ TEST_CASE("RemoteAgentRuntime: wrong-type tool arguments from the model are fed 
   REQUIRE(turn.documentsCreated.empty());
   REQUIRE(turn.reply == "gave up");
 }
+
+TEST_CASE("RemoteAgentRuntime: create_document stores due and recur", "[RemoteAgentRuntime]") {
+  Fixture f;
+  ScriptedChatClient chat;
+  chat.replies.push_back(toolCall(
+      "create_document",
+      R"({"path":"tasks/internet.md","title":"Pay internet","body":"x","type":"task",)"
+      R"("due":"2026-12-05","recur":"monthly"})"));
+
+  llm::RemoteAgentRuntime agent(chat, f.documents, f.search, f.nav, f.calendar, f.indexUpdater,
+                                f.auditLog, "");
+  agent.run({llm::ChatMessage{"user", "remind me to pay internet on the 5th", "", {}}},
+            "tray-app");
+
+  const auto fm = f.documents.get("tasks/internet.md").frontMatter;
+  REQUIRE(fm.due == "2026-12-05");
+  REQUIRE(fm.recur == "monthly");
+}
+
+TEST_CASE("RemoteAgentRuntime: complete_task closes one occurrence and ends the turn",
+          "[RemoteAgentRuntime]") {
+  Fixture f;
+  vault::DocumentInput task;
+  task.title = "Pay internet";
+  task.type = "task";
+  task.due = "2020-01-05";
+  task.recur = "monthly";
+  task.done = "2020-01-05";
+  f.documents.create("tasks/internet.md", task);
+
+  ScriptedChatClient chat;
+  chat.replies.push_back(toolCall("complete_task", R"({"path":"tasks/internet.md"})"));
+  chat.replies.push_back(toolCall("complete_task", R"({"path":"tasks/internet.md"})"));
+
+  llm::RemoteAgentRuntime agent(chat, f.documents, f.search, f.nav, f.calendar, f.indexUpdater,
+                                f.auditLog, "");
+  const auto turn =
+      agent.run({llm::ChatMessage{"user", "paid the internet", "", {}}}, "tray-app");
+
+  REQUIRE(f.documents.get("tasks/internet.md").frontMatter.done == "2020-02-05");
+  REQUIRE(turn.reply.rfind("Closed tasks/internet.md through 2020-02-05", 0) == 0);
+  REQUIRE(chat.index == 1);
+  const auto entries = f.auditLog.listRecent(10);
+  REQUIRE(entries.size() == 1);
+  REQUIRE(entries[0].toolName == "remote-agent:complete_task");
+  REQUIRE(entries[0].success);
+  REQUIRE(entries[0].tokenLabel == "tray-app");
+}
+
+TEST_CASE("RemoteAgentRuntime: complete_task on a non-task is fed back to the model",
+          "[RemoteAgentRuntime]") {
+  Fixture f;
+  vault::DocumentInput note;
+  note.title = "Note";
+  note.type = "note";
+  f.documents.create("notes/n.md", note);
+
+  ScriptedChatClient chat;
+  chat.replies.push_back(toolCall("complete_task", R"({"path":"notes/n.md"})"));
+  chat.replies.push_back(textReply("that is not a task"));
+
+  llm::RemoteAgentRuntime agent(chat, f.documents, f.search, f.nav, f.calendar, f.indexUpdater,
+                                f.auditLog, "");
+  const auto turn = agent.run({llm::ChatMessage{"user", "done with notes/n", "", {}}}, "tray-app");
+
+  REQUIRE(turn.reply == "that is not a task");
+  REQUIRE(f.documents.get("notes/n.md").frontMatter.done.empty());
+  const auto entries = f.auditLog.listRecent(10);
+  REQUIRE(entries.size() == 1);
+  REQUIRE_FALSE(entries[0].success);
+  REQUIRE(entries[0].detail == "not a task");
+}

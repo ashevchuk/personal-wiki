@@ -63,7 +63,9 @@ first MCP client connection.
   client follows one with another `get_document` call rather than
   getting a pre-walked subgraph). Accepts either a vault-relative path
   (`notes/foo.md`) or a document `id` (a UUID), resolved through the
-  index either way.
+  index either way. A document with a schedule also gets `Due`,
+  `Repeats` and `Done` lines, and a task (`type: task`) a `Status` line
+  such as `overdue since 2026-10-05 (2 missed)`.
 - **list_tags**() — every tag with its document count, e.g.
   `[{"tag": "lang/cpp", "count": 3}, {"tag": "meta", "count": 12}, ...]`.
   A `/` inside a tag has no special meaning to this tool, or to anything
@@ -82,7 +84,7 @@ first MCP client connection.
   means the default, a negative `offset` means 0.
 - **run_query**(query) — executes a ` ```query ` fenced block's body
   (the `key: value` DSL — `type`, `tag`, `folder`, `search`, `sort`,
-  `order`, `limit`, `orphans`, `todos`, `links`; see
+  `order`, `limit`, `orphans`, `todos`, `links`, `tasks`; see
   [`docs/query-blocks.md`](query-blocks.md) for the full grammar). Pass
   just the block body, not the surrounding ` ``` ` fences. This runs
   through the exact same `QueryBlocks::parseAndRun` engine as
@@ -90,7 +92,8 @@ first MCP client connection.
   `run_query_block` tool — one whitelisted DSL, one implementation,
   identical behavior everywhere it's exposed. A typo in a key comes
   back as an actual tool error, never a silent empty
-  result.
+  result. `tasks: overdue` / `tasks: open` is how a client answers
+  "what's overdue" — rows then also carry `due`, `status` and `missed`.
 - **get_calendar_events**(start, end, folder?, tags?) — calendar events
   (documents with a `due` date) within an inclusive date range, using the
   same engine as `/calendar` and `GET /api/calendar` (see
@@ -99,7 +102,9 @@ first MCP client connection.
   occurrence, not one per document. This is how an agent can answer
   "what's due today" or "what's due this week" without reading every
   document in the vault and parsing
-  front matter itself.
+  front matter itself. Each row's `kind` is `task` or `event`, and a task
+  occurrence's `status` is `open`, `overdue` or `done` (see
+  [`docs/calendar.md`](calendar.md)'s "Tasks" section).
 
 All six tools are visibility-aware: a private document never appears in
 any result unless `[mcp].scope` in `config.toml` is `"admin"` (the
@@ -115,19 +120,29 @@ arguments; they never make the server fail the request.
 
 ## Write tools (off by default)
 
-Set `write_access = true` under `[mcp]` in `config.toml` to expose three
+Set `write_access = true` under `[mcp]` in `config.toml` to expose four
 more tools:
 
-- **create_document**(path, title?, body?, type?, visibility?, tags?) —
+- **create_document**(path, title?, body?, type?, visibility?, tags?, due?,
+  recur?, done?) —
   fails if a document already exists at `path`. A path that doesn't
   already end in `.md` gets `.md` appended automatically (the same thing
   the HTTP create route does — `IndexBuilder` only ever walks `.md`
   files). `visibility` defaults to `"private"` if omitted, the same
   fail-safe default the HTTP create route uses.
-- **update_document**(path, title?, body?, type?, visibility?, tags?) —
+- **update_document**(path, title?, body?, type?, visibility?, tags?, due?,
+  recur?, done?) —
   a genuine *partial* update: any field you leave out keeps its current
   value. This differs from the HTTP `PUT` route, which always replaces
   every field. It fails if `path` doesn't exist yet.
+- **complete_task**(path, occurrence?) — marks a `type: task` document
+  done, the same operation as the web UI's Done button (see
+  [`docs/calendar.md`](calendar.md)'s "Tasks" section): a one-off task gets
+  today's date, a recurring task closes its earliest open occurrence, or
+  every occurrence through `occurrence`. It never reopens anything; to
+  reopen, `update_document` with `done: ""`. Fails on a document that is
+  not a task. With `[mcp].scope = "public"`, a private task is reported as
+  not found.
 - **attach_file**(path, filename?, source_path?, content_base64?) —
   stores the file in the owning document's co-located `<stem>.assets/`
   folder, using the same `AttachmentService` the web UI's Attach button
@@ -426,8 +441,12 @@ wiki, or say "turn this clipboard text into a document," without running
 its own LLM client or holding its own API key.
 
 Tools available to the model: `search_documents`, `list_documents`,
-`list_tags`, `get_document`, `get_calendar_events` (read), and
-`create_document` (the only write tool). Deliberately NOT available, even
+`list_tags`, `get_document`, `get_calendar_events` (read), and two writes:
+`create_document` (with `due`/`recur`, so "remind me to pay X on the 5th
+every month" becomes a recurring task) and `complete_task`. `complete_task`
+changes one field of an existing task and nothing else; the turn ends right
+after it, as after `create_document`, so the model cannot call it twice and
+close the next occurrence of a recurring task as well. Deliberately NOT available, even
 though a token might already have `writeEnabled`: `update_document` and
 `attach_file` — letting a model silently rewrite or overwrite EXISTING
 content from free text is a materially bigger mistake-blast-radius than

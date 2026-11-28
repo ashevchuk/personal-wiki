@@ -99,6 +99,21 @@ inline constexpr std::string_view kInvalidToolArguments =
     "invalid arguments: 'arguments' must be an object and each parameter must have the type its "
     "input schema gives";
 
+// Task tool text, shared by stdio, remote MCP and the remote agent so the
+// three never describe the same operation differently.
+inline constexpr const char* kDoneParamDescription =
+    "Tasks only (type \"task\"): completion date YYYY-MM-DD. For a recurring task, the "
+    "date the task is closed through, inclusive. Prefer complete_task; omit for an open task";
+inline constexpr const char* kCompleteTaskDescription =
+    "Mark a task (a document with type \"task\") done. A one-off task is closed with "
+    "today's date. A recurring task closes one occurrence per call: the earliest open one, "
+    "or every occurrence through `occurrence` when given; it never reopens anything. Use "
+    "run_query with \"tasks: overdue\" or \"tasks: open\" to find tasks, and "
+    "update_document with done \"\" to reopen one.";
+inline constexpr const char* kCompleteTaskOccurrenceDescription =
+    "Recurring tasks: close every occurrence through this date, YYYY-MM-DD (omit to close "
+    "just the earliest open one)";
+
 // Decodes a header value that may use the `=?base64?...?=` sentinel.
 // nullopt when the value contains characters not allowed in a plain header
 // value, or the sentinel payload is not valid Base64.

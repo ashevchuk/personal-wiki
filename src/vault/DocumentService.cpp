@@ -1,4 +1,5 @@
 #include "vault/DocumentService.h"
+#include "index/CalendarQueries.h"
 
 #include "util/Excerpt.h"
 #include "util/Time.h"
@@ -110,6 +111,7 @@ DocumentRecord DocumentService::create(const std::string& relativePathIn,
   fm.description = input.description.value_or("");
   fm.due = input.due;
   fm.recur = input.recur;
+  fm.done = input.done.value_or("");
   fm.created = now;
   fm.updated = now;
 
@@ -155,6 +157,7 @@ DocumentRecord DocumentService::update(const std::string& relativePath,
   fm.description = input.description.value_or(existing.frontMatter.description);
   fm.due = input.due;
   fm.recur = input.recur;
+  fm.done = input.done.value_or(existing.frontMatter.done);
   fm.created = existing.frontMatter.created.empty() ? now : existing.frontMatter.created;
   fm.updated = now;
 
@@ -241,6 +244,7 @@ DocumentRecord DocumentService::rename(const std::string& oldRelativePathIn,
     entry.updatedAt = rec.frontMatter.updated;
     entry.dueAt = rec.frontMatter.due;
     entry.recur = rec.frontMatter.recur;
+    entry.doneAt = rec.frontMatter.done;
     entry.tags = rec.frontMatter.tags;
     entry.body = rewritten;
     entry.excerpt = util::plainTextExcerpt(rewritten);
@@ -272,6 +276,45 @@ std::string DocumentService::idToWrite(const std::string& existingId,
   return holder && *holder != relativePath ? util::newUuidV4() : existingId;
 }
 
+DocumentRecord DocumentService::completeTask(const std::string& relativePath,
+                                             const std::optional<std::string>& occurrence,
+                                             const std::string& todayIn) {
+  const DocumentRecord existing = get(relativePath);
+  const FrontMatter& fm = existing.frontMatter;
+  if (fm.type != index::kTaskType) throw NotATaskError(relativePath);
+  if (occurrence && !index::isIsoDate(*occurrence)) {
+    throw InvalidTaskCompletionError("occurrence must be a YYYY-MM-DD date");
+  }
+
+  const std::string today = todayIn.empty() ? index::localTodayIso() : todayIn;
+  const index::TaskState state = index::taskState(fm.due, fm.recur, fm.done, today);
+  std::string newDone;
+  if (state.recurring) {
+    newDone = occurrence.value_or(state.nextOpenDate);
+    // Compares date parts; both are validated YYYY-MM-DD at this point
+    // whenever the current value counts as done at all.
+    const std::string currentDone = fm.done.substr(0, 10);
+    if (newDone.empty() || (index::isIsoDate(currentDone) && newDone <= currentDone)) {
+      return existing;
+    }
+  } else {
+    if (state.status == index::TaskStatus::kDone) return existing;
+    newDone = occurrence.value_or(today);
+  }
+
+  DocumentInput input;
+  input.title = fm.title;
+  input.tags = fm.tags;
+  input.visibility = fm.visibility;
+  input.type = fm.type;
+  input.description = fm.description;
+  input.body = existing.body;
+  input.due = fm.due;
+  input.recur = fm.recur;
+  input.done = newDone;
+  return update(relativePath, input);
+}
+
 void DocumentService::softDelete(const std::string& relativePath) {
   requireDocumentPath(relativePath);
   if (!vault_.exists(relativePath)) {
@@ -294,6 +337,7 @@ DocumentRecord DocumentService::writeAndIndex(const std::string& relativePath,
   entry.updatedAt = fm.updated;
   entry.dueAt = fm.due;
   entry.recur = fm.recur;
+  entry.doneAt = fm.done;
   entry.excerpt = util::plainTextExcerpt(input.body);
   entry.tags = fm.tags;
   entry.body = input.body;

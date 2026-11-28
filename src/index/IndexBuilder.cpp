@@ -68,6 +68,7 @@ bool IndexBuilder::reindexOneFile(const std::string& relativePath) {
   idxEntry.updatedAt = fm.updated;
   idxEntry.dueAt = fm.due;
   idxEntry.recur = fm.recur;
+  idxEntry.doneAt = fm.done;
   idxEntry.tags = fm.tags;
   idxEntry.body = parsed.body;
   idxEntry.excerpt = util::plainTextExcerpt(parsed.body);

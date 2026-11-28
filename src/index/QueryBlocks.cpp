@@ -1,5 +1,6 @@
 #include "index/QueryBlocks.h"
 
+#include "index/CalendarQueries.h"
 #include "index/Statement.h"
 
 #include <algorithm>
@@ -76,6 +77,80 @@ void appendTagFilter(std::vector<std::string>& whereClauses,
 
 }  // namespace
 
+QueryBlockResult QueryBlocks::runTasks(const std::string& filter,
+                                      const std::vector<std::string>& tags,
+                                      const std::string& folder, int limit, bool includePrivate,
+                                      const std::string& today, bool showHeader,
+                                      const std::vector<std::string>& columns) const {
+  std::vector<std::string> whereClauses = {"(? = 1 OR d.visibility = 'public')", "d.doc_type = ?"};
+  std::vector<std::function<void(Statement&, int)>> binders = {
+      [includePrivate](Statement& s, int idx) {
+        s.bind(idx, static_cast<int64_t>(includePrivate ? 1 : 0));
+      },
+      [](Statement& s, int idx) { s.bind(idx, std::string(kTaskType)); }};
+  if (!folder.empty()) {
+    whereClauses.push_back("d.path LIKE ? ESCAPE '\\'");
+    std::string pattern = escapeLikePattern(folder) + "%";
+    binders.push_back([pattern](Statement& s, int idx) { s.bind(idx, pattern); });
+  }
+  appendTagFilter(whereClauses, binders, tags);
+
+  std::string sql =
+      "SELECT d.path, d.title, d.visibility, d.updated_at, "
+      "COALESCE((SELECT GROUP_CONCAT(t2.name, ', ') FROM document_tags dt2 "
+      "JOIN tags t2 ON t2.id = dt2.tag_id WHERE dt2.document_rowid = d.rowid_id), ''), "
+      "d.due_at, d.recur, d.done_at "
+      "FROM documents d WHERE ";
+  for (size_t i = 0; i < whereClauses.size(); ++i) {
+    if (i) sql += " AND ";
+    sql += whereClauses[i];
+  }
+  sql += ";";
+
+  Statement stmt(db_.handle(), sql);
+  for (size_t i = 0; i < binders.size(); ++i) {
+    binders[i](stmt, static_cast<int>(i) + 1);
+  }
+
+  std::vector<QueryResultRow> rows;
+  while (stmt.step()) {
+    const TaskState state =
+        taskState(stmt.columnText(5), stmt.columnText(6), stmt.columnText(7), today);
+    const bool isDone = state.status == TaskStatus::kDone;
+    if ((filter == "open" && isDone) || (filter == "done" && !isDone) ||
+        (filter == "overdue" && state.status != TaskStatus::kOverdue)) {
+      continue;
+    }
+    QueryResultRow row{stmt.columnText(0), stmt.columnText(1), stmt.columnText(2),
+                       stmt.columnText(3), stmt.columnText(4)};
+    row.due = isDone ? stmt.columnText(7).substr(0, 10) : state.nextOpenDate;
+    row.status = toString(state.status);
+    row.missed = state.missed;
+    rows.push_back(std::move(row));
+  }
+
+  // Overdue by date, then open by date with undated last, then done with
+  // the most recently closed first; path breaks ties.
+  auto rank = [](const QueryResultRow& r) {
+    if (r.status == "overdue") return 0;
+    if (r.status == "open") return r.due.empty() ? 2 : 1;
+    return 3;
+  };
+  std::sort(rows.begin(), rows.end(), [&](const QueryResultRow& a, const QueryResultRow& b) {
+    if (rank(a) != rank(b)) return rank(a) < rank(b);
+    if (a.due != b.due) return rank(a) == 3 ? a.due > b.due : a.due < b.due;
+    return a.path < b.path;
+  });
+  if (rows.size() > static_cast<size_t>(limit)) rows.resize(static_cast<size_t>(limit));
+
+  QueryBlockResult result;
+  result.ok = true;
+  result.header = showHeader;
+  result.columns = columns;
+  result.rows = std::move(rows);
+  return result;
+}
+
 // ---------------------------------------------------------------------
 // Grammar (one `key: value` pair per line, blank lines ignored):
 //
@@ -138,10 +213,24 @@ void appendTagFilter(std::vector<std::string>& whereClauses,
 //                              two is a parse error, never one silently
 //                              winning).
 //
+//   tasks: open|overdue|done|all -- `type: task` documents, one row per
+//                              task, with its date and status (see
+//                              CalendarQueries' taskState). `open`
+//                              includes overdue. Always ordered overdue
+//                              first, then open by date (undated last),
+//                              then done, most recently closed first.
+//                              tag/folder/limit filter as usual; type is
+//                              implied, and type/sort/order/orphans/
+//                              search/todos/links are parse errors with
+//                              it. Default columns: title, due, status,
+//                              tags.
+//
 //   header: true|false         -- presentation only: hide the table's header
 //                              row (default: true).
-//   columns: title, tags, updated   -- presentation only: which columns to
-//                              show, in this order (default: all three).
+//   columns: title, tags, updated, due, status -- presentation only: which
+//                              columns to show, in this order (default:
+//                              title, tags, updated; due/status are empty
+//                              outside `tasks:`).
 //                              Neither of these two touches the SQL or the
 //                              row set, so they combine with every key.
 //
@@ -156,7 +245,8 @@ void appendTagFilter(std::vector<std::string>& whereClauses,
 // whitelist is a PARSE ERROR (QueryBlockResult::ok = false), not a query
 // that silently does something else or returns an empty "no matches" --
 // see QueryBlocks.h's own comment on why that distinction matters.
-QueryBlockResult QueryBlocks::parseAndRun(const std::string& raw, bool includePrivate) const {
+QueryBlockResult QueryBlocks::parseAndRun(const std::string& raw, bool includePrivate,
+                                          const std::string& todayIn) const {
   std::vector<std::string> tags;
   std::string type;
   std::string folder;
@@ -170,8 +260,10 @@ QueryBlockResult QueryBlocks::parseAndRun(const std::string& raw, bool includePr
   std::string searchText;
   std::string todosFilter;  // "" (unused), "open", "done", or "all"
   bool linksOnly = false;
+  std::string tasksFilter;  // "" (unused), "open", "overdue", "done", or "all"
   bool showHeader = true;
   std::vector<std::string> columns = {"title", "tags", "updated"};
+  bool columnsExplicit = false;
 
   std::set<std::string> seenKeys;
 
@@ -247,6 +339,12 @@ QueryBlockResult QueryBlocks::parseAndRun(const std::string& raw, bool includePr
       const std::string v = toLower(value);
       if (v != "true" && v != "false") return {false, "links: must be 'true' or 'false'", {}};
       linksOnly = (v == "true");
+    } else if (key == "tasks") {
+      const std::string v = toLower(value);
+      if (v != "open" && v != "overdue" && v != "done" && v != "all") {
+        return {false, "tasks: must be one of open, overdue, done, all", {}};
+      }
+      tasksFilter = v;
     } else if (key == "header") {
       const std::string v = toLower(value);
       if (v != "true" && v != "false") return {false, "header: must be 'true' or 'false'", {}};
@@ -255,14 +353,16 @@ QueryBlockResult QueryBlocks::parseAndRun(const std::string& raw, bool includePr
       std::vector<std::string> parsed = splitComma(toLower(value));
       if (parsed.empty()) return {false, "columns: needs at least one name", {}};
       for (size_t i = 0; i < parsed.size(); ++i) {
-        if (parsed[i] != "title" && parsed[i] != "tags" && parsed[i] != "updated") {
-          return {false, "columns: must be a list of title, tags, updated", {}};
+        if (parsed[i] != "title" && parsed[i] != "tags" && parsed[i] != "updated" &&
+            parsed[i] != "due" && parsed[i] != "status") {
+          return {false, "columns: must be a list of title, tags, updated, due, status", {}};
         }
         for (size_t j = 0; j < i; ++j) {
           if (parsed[j] == parsed[i]) return {false, "columns: duplicate column: " + parsed[i], {}};
         }
       }
       columns = std::move(parsed);
+      columnsExplicit = true;
     } else if (key == "limit") {
       try {
         size_t consumed = 0;
@@ -279,9 +379,23 @@ QueryBlockResult QueryBlocks::parseAndRun(const std::string& raw, bool includePr
       return {false,
               "unknown key: " + key +
                   " (expected one of: tag, type, folder, orphans, sort, order, limit, search, "
-                  "todos, links, header, columns)",
+                  "todos, links, tasks, header, columns)",
               {}};
     }
+  }
+
+  if (!tasksFilter.empty()) {
+    if (!type.empty()) return {false, "tasks: implies type: task -- remove type", {}};
+    if (sortExplicit || orderExplicit) {
+      return {false, "tasks: results are always ordered by status and date -- sort/order can't be combined with tasks", {}};
+    }
+    if (orphansOnly) return {false, "tasks: can't be combined with orphans", {}};
+    if (!searchText.empty()) return {false, "tasks: can't be combined with search", {}};
+    if (!todosFilter.empty()) return {false, "tasks: can't be combined with todos (different row shape)", {}};
+    if (linksOnly) return {false, "tasks: can't be combined with links (different row shape)", {}};
+    if (!columnsExplicit) columns = {"title", "due", "status", "tags"};
+    return runTasks(tasksFilter, tags, folder, limit, includePrivate,
+                    todayIn.empty() ? localTodayIso() : todayIn, showHeader, columns);
   }
 
   if (!searchText.empty()) {

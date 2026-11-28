@@ -1284,6 +1284,46 @@ def run_mcp_input_checks(anon, admin, csrf, mcp_token, mcp_bin, sandbox):
            ("create_document", "notes/stdio-bad.md")} <= invalid,
           f"invalid-argument rows={sorted(invalid)!r}")
 
+    status, _, _ = admin.post_json(
+        "/api/documents",
+        {"path": "notes/stdio-task.md", "title": "Stdio task", "tags": [],
+         "visibility": "private", "type": "task", "body": "x", "due": "2026-01-05",
+         "recur": "monthly"},
+        headers={"X-CSRF-Token": csrf})
+    check("create recurring task for stdio complete_task -> 201", status == 201, f"got {status}")
+
+    def stdio_replies(cwd, messages):
+        proc = subprocess.run([mcp_bin], cwd=cwd, capture_output=True, text=True, timeout=30,
+                              input="".join(json.dumps(m) + "\n" for m in messages))
+        out = {}
+        for line in proc.stdout.splitlines():
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            out[msg.get("id")] = msg
+        return out
+
+    list_msg = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+    read_only = stdio_replies(sandbox, [list_msg])
+    read_only_names = {t["name"] for t in (read_only.get(1) or {}).get("result", {}).get("tools", [])}
+    check("stdio tools/list without write access has no complete_task",
+          read_only_names and "complete_task" not in read_only_names,
+          f"tools={sorted(read_only_names)}")
+    replies = stdio_replies(write_dir, [
+        list_msg,
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+            "name": "complete_task", "arguments": {"path": "notes/stdio-task.md",
+                                                   "occurrence": "2026-03-05"}}},
+    ])
+    write_names = {t["name"] for t in (replies.get(1) or {}).get("result", {}).get("tools", [])}
+    done_reply = (replies.get(2) or {}).get("result") or {}
+    _, _, task_doc = admin.get_json("/api/documents/notes/stdio-task.md?content=markdown")
+    check("stdio complete_task with an occurrence closes the series through it",
+          "complete_task" in write_names and done_reply.get("isError") is False
+          and (task_doc or {}).get("done") == "2026-03-05",
+          f"reply={done_reply!r} done={(task_doc or {}).get('done')!r}")
+
     stdio_lines = "".join(
         json.dumps({"jsonrpc": "2.0", "id": i, "method": "tools/call",
                     "params": {"name": name, "arguments": arguments}}) + "\n"
@@ -1990,6 +2030,71 @@ def run_checks(sandbox, vault, server_bin):
     check("calendar: missing 'end' -> 400 with an error field, not a silent empty result",
           status == 400 and "error" in body, f"status={status} body={body}")
 
+    # --- 6e. Tasks: POST /api/documents/{path}/complete, tasks: queries --
+    status, _, _ = admin.post_json(
+        "/api/documents",
+        {"path": "notes/task-pub.md", "title": "Task Pub", "tags": [],
+         "visibility": "public", "type": "task", "body": "public task",
+         "due": "2026-06-03", "recur": ""},
+        headers={"X-CSRF-Token": csrf})
+    check("create public task -> 201", status == 201, f"got {status}")
+    status, _, _ = admin.post_json(
+        "/api/documents",
+        {"path": "notes/task-priv.md", "title": "Task Priv", "tags": [],
+         "visibility": "private", "type": "task", "body": "private task",
+         "due": "2026-06-04", "recur": ""},
+        headers={"X-CSRF-Token": csrf})
+    check("create private task -> 201", status == 201, f"got {status}")
+
+    def task_done(path):
+        _, _, doc = admin.get_json("/api/documents/" + path + "?content=markdown")
+        return doc.get("done") if isinstance(doc, dict) else None
+
+    status, _, _ = anon.post_json("/api/documents/notes/task-pub.md/complete", {})
+    check("anon complete task -> 401, nothing written",
+          status == 401 and task_done("notes/task-pub.md") == "", f"status={status}")
+    status, _, _ = admin.post_json("/api/documents/notes/task-pub.md/complete", {})
+    check("complete task without csrf header -> 403, nothing written",
+          status == 403 and task_done("notes/task-pub.md") == "", f"status={status}")
+    status, _, raw = admin.post_json("/api/documents/notes/cal-pub.md/complete", {},
+                                     headers={"X-CSRF-Token": csrf})
+    body = json.loads(raw) if raw else {}
+    check("complete on a non-task document -> 400 with an error field",
+          status == 400 and "error" in body, f"status={status} body={body}")
+    status, _, _ = admin.post_json("/api/documents/notes/task-pub.md/complete",
+                                   {"occurrence": "soon"}, headers={"X-CSRF-Token": csrf})
+    check("complete with a malformed occurrence -> 400, nothing written",
+          status == 400 and task_done("notes/task-pub.md") == "", f"status={status}")
+    status, _, _ = admin.post_json("/api/documents/../outside.md/complete", {},
+                                   headers={"X-CSRF-Token": csrf})
+    check("complete with a traversal path -> 400/404, never 200",
+          status in (400, 404), f"status={status}")
+    status, _, raw = admin.post_json("/api/documents/notes/task-pub.md/complete", {},
+                                     headers={"X-CSRF-Token": csrf})
+    body = json.loads(raw) if raw else {}
+    check("admin complete task -> 200 with the stored done date",
+          status == 200 and body.get("done") == task_done("notes/task-pub.md") != "",
+          f"status={status} body={body}")
+
+    q = "/api/query?q=" + urllib.parse.quote("tasks: all")
+    status, _, body = anon.get_json(q)
+    anon_tasks = [r["path"] for r in body.get("rows", [])] if status == 200 else None
+    check("anon tasks: all lists the public task, never the private one",
+          anon_tasks is not None and "notes/task-pub.md" in anon_tasks
+          and "notes/task-priv.md" not in anon_tasks, f"status={status} paths={anon_tasks}")
+    status, _, body = admin.get_json(q)
+    by_path = {r["path"]: r for r in body.get("rows", [])} if status == 200 else {}
+    check("admin tasks: all shows the closed task done and the old one overdue",
+          by_path.get("notes/task-pub.md", {}).get("status") == "done"
+          and by_path.get("notes/task-priv.md", {}).get("status") == "overdue",
+          f"rows={by_path}")
+
+    status, _, body = admin.get_json("/api/calendar?start=2026-06-01&end=2026-06-30")
+    kinds = {e["path"]: (e.get("kind"), e.get("status")) for e in body.get("events", [])}
+    check("admin calendar: tasks carry kind/status, events carry an empty status",
+          kinds.get("notes/task-priv.md") == ("task", "overdue")
+          and kinds.get("notes/cal-priv.md") == ("event", ""), f"kinds={kinds}")
+
     # --- 7. Attachments: visibility follows the OWNING document --------
     # No extension policy on upload anymore (see AttachmentService) — an
     # extension that would have been rejected before (.exe) now succeeds;
@@ -2176,6 +2281,36 @@ def run_checks(sandbox, vault, server_bin):
                   "/api/attachments/.hidden/secret.md", "/api/graph?around=.hidden/secret.md"):
         hidden_status, _, _ = admin.get(route)
         check(f"admin GET {route} -> 404", hidden_status == 404, f"got {hidden_status}")
+
+    def remote_tool_call(name, arguments):
+        _, _, raw = admin.post_json(
+            "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                     "params": {"name": name, "arguments": arguments}}, headers=mcp_auth)
+        result = (json.loads(raw) if raw else {}).get("result") or {}
+        return result.get("isError"), (result.get("content") or [{}])[0].get("text", "")
+
+    _, _, raw = admin.post_json("/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+                                headers=mcp_auth)
+    remote_names = {t["name"] for t in json.loads(raw)["result"]["tools"]}
+    check("remote tools/list with write access advertises complete_task",
+          "complete_task" in remote_names, f"tools={sorted(remote_names)}")
+    is_err, text = remote_tool_call("get_document", {"id_or_path": "notes/task-priv.md"})
+    check("remote get_document shows a task's due date and status",
+          not is_err and "Due: 2026-06-04" in text and "Status: overdue since 2026-06-04" in text,
+          f"text={text[:300]!r}")
+    is_err, text = remote_tool_call("complete_task", {"path": "notes/task-priv.md"})
+    check("remote complete_task closes an open task",
+          not is_err and text.startswith("Closed notes/task-priv.md through ")
+          and task_done("notes/task-priv.md") != "", f"isError={is_err} text={text!r}")
+    is_err, text = remote_tool_call("complete_task", {"path": "notes/cal-pub.md"})
+    check("remote complete_task on a non-task is a tool error", is_err is True, f"text={text!r}")
+    _, _, audit = admin.get_json("/api/admin/mcp-audit-log")
+    completions = {(e.get("toolName"), e.get("path"), e.get("success"))
+                   for e in (audit or {}).get("entries", [])}
+    check("remote complete_task calls are audit-logged, success and failure",
+          ("remote:complete_task", "notes/task-priv.md", True) in completions
+          and ("remote:complete_task", "notes/cal-pub.md", False) in completions,
+          f"rows={sorted(c for c in completions if c[0] == 'remote:complete_task')!r}")
 
     check("remote attach_file source_path is rejected (host LFI)",
           status == 200 and rpc.get("result", {}).get("isError") is True

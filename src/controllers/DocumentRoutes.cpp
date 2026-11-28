@@ -1,6 +1,7 @@
 #include "controllers/DocumentRoutes.h"
 
 #include "auth/RequireAdmin.h"
+#include "index/CalendarQueries.h"
 #include "util/MarkdownRenderer.h"
 #include "util/WikiLinks.h"
 #include "vault/FrontMatter.h"
@@ -115,6 +116,9 @@ DocumentInput parseDocumentInput(const Json::Value& json) {
   if (json.isMember("description") && json["description"].isString()) {
     input.description = json["description"].asString();
   }
+  if (json.isMember("done") && json["done"].isString()) {
+    input.done = json["done"].asString();
+  }
   if (json.isMember("tags") && json["tags"].isArray()) {
     for (const auto& tag : json["tags"]) {
       if (tag.isString()) input.tags.push_back(tag.asString());
@@ -178,6 +182,55 @@ void registerDocumentRoutes(HttpAppFramework& app, VaultRepository& vault,
       },
       {Get, "wikicore::auth::AuthFilter"});
 
+  // --- POST /api/documents/{path...}/complete — mark a task done ----------
+  // Registered before the general "^/api/documents/(.*)$" handlers for the
+  // same first-match-wins reason as /raw above. A document path always
+  // ends in ".md", so no document's own path can end in "/complete".
+  // Body is optional: {"occurrence": "YYYY-MM-DD"} closes a recurring task
+  // through that date (see DocumentService::completeTask).
+  app.registerHandlerViaRegex(
+      "^/api/documents/(.*)/complete$",
+      [&documentService](const HttpRequestPtr& req,
+                          std::function<void(const HttpResponsePtr&)>&& callback,
+                          const std::string& docPath) {
+        if (auto rejection = requireAdminApi(req)) {
+          callback(*rejection);
+          return;
+        }
+        std::optional<std::string> occurrence;
+        if (const auto json = req->getJsonObject()) {
+          if (json->isMember("occurrence")) {
+            if (!(*json)["occurrence"].isString()) {
+              callback(jsonError(k400BadRequest, "occurrence must be a YYYY-MM-DD string"));
+              return;
+            }
+            occurrence = (*json)["occurrence"].asString();
+          }
+        }
+        try {
+          const DocumentRecord rec = documentService.completeTask(docPath, occurrence);
+          Json::Value body;
+          body["path"] = rec.path;
+          body["done"] = rec.frontMatter.done;
+          callback(HttpResponse::newHttpJsonResponse(body));
+        } catch (const PathTraversalError&) {
+          callback(jsonError(k400BadRequest, "invalid path"));
+        } catch (const DocumentNotFoundError&) {
+          callback(jsonError(k404NotFound, "document not found"));
+        } catch (const NotATaskError&) {
+          callback(jsonError(k400BadRequest, "not a task (type is not \"task\")"));
+        } catch (const InvalidTaskCompletionError& e) {
+          callback(jsonError(k400BadRequest, e.what()));
+        } catch (const std::filesystem::filesystem_error&) {
+          // See the POST /api/documents handler below for why this can't
+          // fall through to the generic catch (path-disclosure risk).
+          callback(jsonError(k400BadRequest, "invalid path"));
+        } catch (const std::exception& e) {
+          callback(jsonError(k500InternalServerError, e.what()));
+        }
+      },
+      {Post, "wikicore::auth::AuthFilter", "wikicore::auth::CsrfFilter"});
+
   // --- GET /api/documents/{path...} — read --------------------------------
   // Backs BOTH the document view page and the edit page (client-side —
   // see static/js/pages/view.js and edit.js): the edit page treats a 404
@@ -230,6 +283,19 @@ void registerDocumentRoutes(HttpAppFramework& app, VaultRepository& vault,
         body["visibility"] = fm.visibility;
         body["due"] = fm.due;
         body["recur"] = fm.recur;
+        body["done"] = fm.done;
+        // Computed here, not in the page script, so the badge and the Done
+        // button use the same engine as the calendar and `tasks:` queries.
+        if (fm.type == kTaskType) {
+          const TaskState state = taskState(fm.due, fm.recur, fm.done, localTodayIso());
+          Json::Value task;
+          task["status"] = toString(state.status);
+          task["nextOpenDate"] = state.nextOpenDate;
+          task["missed"] = state.missed;
+          task["recurring"] = state.recurring;
+          task["summary"] = describeTaskState(state);
+          body["task"] = task;
+        }
         if (includeMarkdown) body["body"] = parsed.body;
         // [[wiki-links]] rewritten to plain markdown links BEFORE md4c
         // ever sees the body — md4c has no idea this syntax exists (see
@@ -326,6 +392,7 @@ void registerDocumentRoutes(HttpAppFramework& app, VaultRepository& vault,
         if (f.visibility) fields["visibility"] = *f.visibility;
         if (f.due) fields["due"] = *f.due;
         if (f.recur) fields["recur"] = *f.recur;
+        if (f.done) fields["done"] = *f.done;
         if (f.tags) fields["tags"] = tagsToJson(*f.tags);
         Json::Value out;
         out["fields"] = fields;

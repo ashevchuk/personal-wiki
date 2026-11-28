@@ -534,3 +534,102 @@ TEST_CASE("QueryBlocks: header and columns are presentation-only keys", "[QueryB
   REQUIRE_FALSE(qb.parseAndRun("columns: title, author", true).ok);
   REQUIRE_FALSE(qb.parseAndRun("columns: title, title", true).ok);
 }
+
+namespace {
+
+DocumentIndexEntry makeTask(std::string path, std::string visibility, std::string due,
+                            std::string recur, std::string done,
+                            std::vector<std::string> tags = {}) {
+  DocumentIndexEntry e = makeEntry(std::move(path), std::move(visibility), std::move(tags), "task");
+  e.dueAt = std::move(due);
+  e.recur = std::move(recur);
+  e.doneAt = std::move(done);
+  return e;
+}
+
+std::vector<std::string> pathsOf(const QueryBlockResult& r) {
+  std::vector<std::string> out;
+  for (const auto& row : r.rows) out.push_back(row.path);
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("QueryBlocks: tasks filters by status and orders overdue, open, undated, done",
+          "[QueryBlocks]") {
+  TempDb db;
+  Database database(db.path());
+  database.migrate();
+  IndexUpdater updater(database);
+  updater.upsertOne(makeTask("late.md", "public", "2026-11-20", "", ""));
+  updater.upsertOne(makeTask("later-late.md", "public", "2026-11-25", "", ""));
+  updater.upsertOne(makeTask("soon.md", "public", "2026-12-01", "", ""));
+  updater.upsertOne(makeTask("undated.md", "public", "", "", ""));
+  updater.upsertOne(makeTask("rent.md", "public", "2026-01-05", "monthly", "2026-09-05"));
+  updater.upsertOne(makeTask("old-done.md", "public", "2026-10-01", "", "2026-10-01"));
+  updater.upsertOne(makeTask("new-done.md", "public", "2026-11-01", "", "2026-11-02"));
+  updater.upsertOne(makeEntry("event.md", "public", {}, "note"));
+
+  FtsSearch fts(database);
+  QueryBlocks qb(database, fts);
+  const std::string today = "2026-11-28";
+
+  const auto all = qb.parseAndRun("tasks: all", true, today);
+  REQUIRE(all.ok);
+  REQUIRE(pathsOf(all) == std::vector<std::string>{"rent.md", "late.md", "later-late.md",
+                                                   "soon.md", "undated.md", "new-done.md",
+                                                   "old-done.md"});
+  REQUIRE(all.columns == std::vector<std::string>{"title", "due", "status", "tags"});
+  REQUIRE(all.rows[0].due == "2026-10-05");
+  REQUIRE(all.rows[0].status == "overdue");
+  REQUIRE(all.rows[0].missed == 2);
+  REQUIRE(all.rows[5].due == "2026-11-02");
+  REQUIRE(all.rows[5].status == "done");
+
+  REQUIRE(pathsOf(qb.parseAndRun("tasks: overdue", true, today)) ==
+          std::vector<std::string>{"rent.md", "late.md", "later-late.md"});
+  REQUIRE(pathsOf(qb.parseAndRun("tasks: open", true, today)) ==
+          std::vector<std::string>{"rent.md", "late.md", "later-late.md", "soon.md",
+                                   "undated.md"});
+  REQUIRE(pathsOf(qb.parseAndRun("tasks: done", true, today)) ==
+          std::vector<std::string>{"new-done.md", "old-done.md"});
+  REQUIRE(qb.parseAndRun("tasks: open\nlimit: 2", true, today).rows.size() == 2);
+}
+
+TEST_CASE("QueryBlocks: tasks is visibility-gated and filters by tag and folder",
+          "[QueryBlocks]") {
+  TempDb db;
+  Database database(db.path());
+  database.migrate();
+  IndexUpdater updater(database);
+  updater.upsertOne(makeTask("home/a.md", "public", "2026-12-01", "", "", {"bills"}));
+  updater.upsertOne(makeTask("home/secret.md", "private", "2026-12-01", "", "", {"bills"}));
+  updater.upsertOne(makeTask("work/b.md", "public", "2026-12-01", "", ""));
+
+  FtsSearch fts(database);
+  QueryBlocks qb(database, fts);
+  REQUIRE(pathsOf(qb.parseAndRun("tasks: all", false, "2026-11-28")) ==
+          std::vector<std::string>{"home/a.md", "work/b.md"});
+  REQUIRE(pathsOf(qb.parseAndRun("tasks: all\nfolder: home/", true, "2026-11-28")) ==
+          std::vector<std::string>{"home/a.md", "home/secret.md"});
+  REQUIRE(pathsOf(qb.parseAndRun("tasks: all\ntag: bills", false, "2026-11-28")) ==
+          std::vector<std::string>{"home/a.md"});
+}
+
+TEST_CASE("QueryBlocks: tasks rejects bad values and conflicting keys", "[QueryBlocks]") {
+  TempDb db;
+  Database database(db.path());
+  database.migrate();
+  FtsSearch fts(database);
+  QueryBlocks qb(database, fts);
+  for (const char* raw :
+       {"tasks: later", "tasks: open\ntype: task", "tasks: open\nsort: title",
+        "tasks: open\norder: asc", "tasks: open\norphans: true", "tasks: open\nsearch: x",
+        "tasks: open\ntodos: open", "tasks: open\nlinks: true"}) {
+    CAPTURE(raw);
+    REQUIRE_FALSE(qb.parseAndRun(raw, true).ok);
+  }
+  const auto custom = qb.parseAndRun("tasks: open\ncolumns: title, status", true);
+  REQUIRE(custom.ok);
+  REQUIRE(custom.columns == std::vector<std::string>{"title", "status"});
+}

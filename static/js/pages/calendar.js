@@ -82,8 +82,11 @@ window.WikiPages = window.WikiPages || {};
     for (var i = 0; i < events.length; i++) {
       var ev = events[i];
       var label = eventLabel(ev);
+      // Task occurrences carry a status from the server (CalendarQueries);
+      // events never do.
+      var statusClass = ev.kind === "task" && ev.status ? " task-" + ev.status : "";
       html +=
-        '<a class="calendar-event" href="' +
+        '<a class="calendar-event' + statusClass + '" href="' +
         basePath() +
         "/d/" +
         encodeVaultPath(ev.path) +
@@ -272,10 +275,57 @@ window.WikiPages = window.WikiPages || {};
       '<button type="button" id="cal-view-day" class="btn">Day</button>' +
       "</span>" +
       "</div>" +
+      '<div id="cal-overdue" class="calendar-overdue" hidden></div>' +
       '<div id="cal-body"><p>Loading…</p></div>';
 
     var label = document.getElementById("cal-label");
     var body = document.getElementById("cal-body");
+
+    // Overdue tasks can lie before any window this page shows, so they
+    // come from the `tasks: overdue` query, not from the calendar fetch.
+    function loadOverdue() {
+      var overdue = document.getElementById("cal-overdue");
+      var query = "tasks: overdue\nlimit: 100";
+      fetch(basePath() + "/api/query?q=" + encodeURIComponent(query), {
+        credentials: "same-origin",
+      })
+        .then(function (resp) {
+          if (!resp.ok) throw new Error("HTTP " + resp.status);
+          return resp.json();
+        })
+        .then(function (data) {
+          var rows = data.rows || [];
+          if (rows.length === 0) {
+            overdue.hidden = true;
+            return;
+          }
+          var html = '<div class="calendar-overdue-label">Overdue</div><ul>';
+          for (var i = 0; i < rows.length; i++) {
+            var row = rows[i];
+            var since = "since " + row.due + (row.missed > 1 ? ", " + row.missed + " missed" : "");
+            html +=
+              '<li><a href="' +
+              basePath() +
+              "/d/" +
+              encodeVaultPath(row.path) +
+              '">' +
+              escapeHtml(row.title || row.path) +
+              "</a> <span class=\"task-status task-status-overdue\">" +
+              escapeHtml(since) +
+              "</span></li>";
+          }
+          overdue.innerHTML = html + "</ul>";
+          overdue.hidden = false;
+        })
+        .catch(function (err) {
+          overdue.innerHTML =
+            '<p class="calendar-error">Failed to load overdue tasks: ' +
+            escapeHtml(err.message) +
+            "</p>";
+          overdue.hidden = false;
+        });
+    }
+    loadOverdue();
 
     // Month/Year dropdowns instead of a plain text label -- only in
     // Month view, where "jump to a specific month" is one change event

@@ -1,5 +1,6 @@
 #include "llm/RemoteAgentRuntime.h"
 
+#include "core/McpProtocol.h"
 #include "vault/SkillDocuments.h"
 
 #include <nlohmann/json.hpp>
@@ -29,7 +30,10 @@ constexpr const char* kDefaultSystemPrompt =
     "none was given (e.g. notes/my-title.md); ask ONE short clarifying "
     "question first only if something essential is genuinely ambiguous "
     "(most often: public or private); otherwise just create it. "
-    "Markdown body, no raw HTML.";
+    "Markdown body, no raw HTML. Something to do (a reminder, a bill) is "
+    "a document with type \"task\" and a due date, plus recur for a "
+    "repeating one. When the human says a task is done, find it (search "
+    "with type task) and call complete_task once.";
 
 // FtsSearch's snippet() return value uses raw control bytes
 // (kSnippetMatchStart/End) as match markers instead of literal
@@ -139,8 +143,24 @@ nlohmann::json toolSchemas() {
             {"body", strProp("Markdown body")},
             {"type", strProp("Document type, e.g. note")},
             {"visibility", strProp("\"public\" or \"private\" (default private)")},
-            {"tags", arrStr("Tags for this document")}}},
+            {"tags", arrStr("Tags for this document")},
+            {"due", strProp("Calendar date: YYYY-MM-DD (all-day) or YYYY-MM-DDTHH:MM (24h, "
+                            "timed), or omit for none")},
+            {"recur", strProp("Recurrence rule: daily, weekly, monthly or yearly, optionally "
+                              "followed by ;interval=N, ;until=YYYY-MM-DD or ;count=N")}}},
           {"required", nlohmann::json::array({"path", "title", "body"})}}}}},
+  });
+  tools.push_back({
+      {"type", "function"},
+      {"function",
+       {{"name", "complete_task"},
+        {"description", mcp::kCompleteTaskDescription},
+        {"parameters",
+         {{"type", "object"},
+          {"properties",
+           {{"path", strProp("Vault-relative path of the task document")},
+            {"occurrence", strProp(mcp::kCompleteTaskOccurrenceDescription)}}},
+          {"required", nlohmann::json::array({"path"})}}}}},
   });
   return tools;
 }
@@ -315,7 +335,11 @@ RemoteAgentTurn RemoteAgentRuntime::run(const std::vector<ChatMessage>& history,
               if (i) out += ", ";
               out += record->frontMatter.tags[i];
             }
-            out += "\n\n---\n\n";
+            out += "\n";
+            const vault::FrontMatter& fm = record->frontMatter;
+            out += index::scheduleSummary(fm.type, fm.due, fm.recur, fm.done,
+                                          index::localTodayIso());
+            out += "\n---\n\n";
             out += record->body;
             auditLog_.record("remote-agent:get_document", record->path, true, "", tokenLabel);
             messages.push_back(ChatMessage{"tool", out, call.id, {}});
@@ -344,11 +368,68 @@ RemoteAgentTurn RemoteAgentRuntime::run(const std::vector<ChatMessage>& history,
                                             {"title", ev.title},
                                             {"visibility", ev.visibility},
                                             {"date", ev.date},
-                                            {"time", ev.time}});
+                                            {"time", ev.time},
+                                            {"kind", ev.kind},
+                                            {"status", ev.status}});
             }
             auditLog_.record("remote-agent:get_calendar_events", folder, true,
                               start + ".." + end, tokenLabel);
             messages.push_back(ChatMessage{"tool", arr.dump(2), call.id, {}});
+            continue;
+          }
+
+          if (call.name == "complete_task") {
+            const std::string path = args.value("path", "");
+            if (path.empty()) {
+              messages.push_back(ChatMessage{"tool", "error: missing 'path'", call.id, {}});
+              continue;
+            }
+            std::optional<std::string> occurrence;
+            if (args.contains("occurrence")) occurrence = args["occurrence"].get<std::string>();
+            try {
+              const std::string doneBefore = documents_.get(path).frontMatter.done;
+              const auto rec = documents_.completeTask(path, occurrence);
+              const vault::FrontMatter& fm = rec.frontMatter;
+              const std::string state = index::describeTaskState(
+                  index::taskState(fm.due, fm.recur, fm.done, index::localTodayIso()));
+              // The turn ends here, as after create_document: a model that
+              // kept going could call complete_task again and silently close
+              // the next occurrence of a recurring task.
+              if (fm.done == doneBefore) {
+                auditLog_.record("remote-agent:complete_task", rec.path, true, "unchanged",
+                                  tokenLabel);
+                turn.reply = "Nothing to close in " + rec.path + " (" + state + ")";
+              } else {
+                auditLog_.record("remote-agent:complete_task", rec.path, true, "done: " + fm.done,
+                                  tokenLabel);
+                turn.reply = "Closed " + rec.path + " through " + fm.done + " (now " + state + ")";
+              }
+              return turn;
+            } catch (const vault::DocumentNotFoundError&) {
+              auditLog_.record("remote-agent:complete_task", path, false, "document not found",
+                                tokenLabel);
+              messages.push_back(
+                  ChatMessage{"tool", "error: document not found: " + path, call.id, {}});
+            } catch (const vault::PathTraversalError&) {
+              auditLog_.record("remote-agent:complete_task", path, false,
+                                "path traversal rejected", tokenLabel);
+              messages.push_back(ChatMessage{"tool", "error: invalid path", call.id, {}});
+            } catch (const vault::NotATaskError&) {
+              auditLog_.record("remote-agent:complete_task", path, false, "not a task", tokenLabel);
+              messages.push_back(ChatMessage{
+                  "tool", "error: not a task: only a document with type \"task\" can be completed",
+                  call.id, {}});
+            } catch (const vault::InvalidTaskCompletionError& e) {
+              auditLog_.record("remote-agent:complete_task", path, false, e.what(), tokenLabel);
+              messages.push_back(ChatMessage{"tool", std::string("error: ") + e.what(), call.id, {}});
+            } catch (const std::filesystem::filesystem_error& e) {
+              // Same "never leak the absolute vault path" rule as create_document below.
+              auditLog_.record("remote-agent:complete_task", path, false, e.what(), tokenLabel);
+              messages.push_back(ChatMessage{"tool", "error: invalid path", call.id, {}});
+            } catch (const std::exception& e) {
+              auditLog_.record("remote-agent:complete_task", path, false, e.what(), tokenLabel);
+              messages.push_back(ChatMessage{"tool", std::string("error: ") + e.what(), call.id, {}});
+            }
             continue;
           }
 
@@ -367,6 +448,8 @@ RemoteAgentTurn RemoteAgentRuntime::run(const std::vector<ChatMessage>& history,
           input.title = args.value("title", "");
           input.body = args.value("body", "");
           input.type = args.value("type", "");
+          input.due = args.value("due", "");
+          input.recur = args.value("recur", "");
           input.visibility = args.value("visibility", "private");
           if (args.contains("tags") && args["tags"].is_array()) {
             for (const auto& t : args["tags"]) {

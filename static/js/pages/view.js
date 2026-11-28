@@ -215,6 +215,32 @@ window.WikiPages = window.WikiPages || {};
             '">Delete</button></div>';
         }
 
+        // Status comes from the server (DocumentRoutes.cpp, same engine as
+        // the calendar), never recomputed here. A recurring task's Done
+        // button sends the exact occurrence it names, so a double click or
+        // a stale tab can't close the next one too.
+        var taskHtml = "";
+        if (doc.task) {
+          var task = doc.task;
+          taskHtml =
+            '<div class="task-bar"><span class="task-status task-status-' +
+            escapeHtml(task.status) +
+            '">' +
+            escapeHtml(task.summary) +
+            "</span>";
+          if (session.authenticated && task.status !== "done") {
+            var doneLabel =
+              task.recurring && task.nextOpenDate ? "Done for " + task.nextOpenDate : "Done";
+            taskHtml +=
+              '<button type="button" id="task-done-btn" data-occurrence="' +
+              escapeHtml(task.recurring ? task.nextOpenDate : "") +
+              '">' +
+              escapeHtml(doneLabel) +
+              "</button>";
+          }
+          taskHtml += "</div>";
+        }
+
         // Documents are written with the title as their own first line
         // ("# Title", per this app's own editing convention — see
         // edit.js/every seeded doc) — rendering the front-matter title
@@ -262,6 +288,7 @@ window.WikiPages = window.WikiPages || {};
           renderBreadcrumbs(docPath) +
           printBar +
           chrome +
+          taskHtml +
           '<div id="doc-body">' +
           titleHtml +
           doc.renderedHtml +
@@ -297,6 +324,35 @@ window.WikiPages = window.WikiPages || {};
         var renameBtn = document.getElementById("doc-rename-btn");
         if (renameBtn && window.WikiDocument && window.WikiDocument.wireRenameButton) {
           window.WikiDocument.wireRenameButton(renameBtn);
+        }
+
+        var taskDoneBtn = document.getElementById("task-done-btn");
+        if (taskDoneBtn) {
+          taskDoneBtn.addEventListener("click", function () {
+            taskDoneBtn.disabled = true;
+            var occurrence = taskDoneBtn.getAttribute("data-occurrence");
+            fetch(basePath() + "/api/documents/" + encodeVaultPath(docPath) + "/complete", {
+              method: "POST",
+              credentials: "same-origin",
+              headers: {
+                "Content-Type": "application/json",
+                "X-CSRF-Token": WikiCommon.getCookie("wiki_csrf_token"),
+              },
+              body: JSON.stringify(occurrence ? { occurrence: occurrence } : {}),
+            })
+              .then(function (resp) {
+                return resp.json().then(function (body) {
+                  if (!resp.ok) throw new Error(body.error || "HTTP " + resp.status);
+                });
+              })
+              .then(function () {
+                window.location.reload();
+              })
+              .catch(function (err) {
+                taskDoneBtn.disabled = false;
+                WikiDialog.alert("Could not mark the task done: " + err.message);
+              });
+          });
         }
 
         var printBtn = document.getElementById("doc-print-btn");

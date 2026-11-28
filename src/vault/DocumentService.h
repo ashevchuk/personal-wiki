@@ -31,6 +31,18 @@ class InvalidDocumentMoveError : public std::runtime_error {
       : std::runtime_error(reason) {}
 };
 
+class NotATaskError : public std::runtime_error {
+ public:
+  explicit NotATaskError(const std::string& path)
+      : std::runtime_error("not a task (type is not \"task\"): " + path) {}
+};
+
+class InvalidTaskCompletionError : public std::runtime_error {
+ public:
+  explicit InvalidTaskCompletionError(const std::string& reason)
+      : std::runtime_error(reason) {}
+};
+
 struct DocumentInput {
   std::string title;
   std::vector<std::string> tags;
@@ -42,6 +54,9 @@ struct DocumentInput {
   std::string body;
   std::string due;    // ISO8601 date, or empty -- see FrontMatter.h
   std::string recur;  // CalendarQueries' own DSL, or empty
+  // Same keep-on-nullopt rule as `description`: a caller that knows
+  // nothing about tasks must not reopen one by saving it.
+  std::optional<std::string> done;
 };
 
 struct DocumentRecord {
@@ -105,6 +120,21 @@ class DocumentService {
   // Moves the document to .trash/ and removes it from the index. Throws
   // DocumentNotFoundError if it doesn't exist.
   void softDelete(const std::string& relativePath);
+
+  // Marks a `type: task` document done (see index::taskState for what
+  // `done` means). One-off: `done` = `occurrence`, else today; a task that
+  // is already done is left alone. Recurring: `done` moves forward to
+  // `occurrence`, else to the earliest open occurrence; it never moves
+  // backwards, and an exhausted series is left alone. A no-op returns the
+  // document unchanged without writing. `today` (YYYY-MM-DD) defaults to
+  // the server's local date. Saves through update(), so versions and the
+  // index stay in step.
+  //
+  // Throws DocumentNotFoundError, NotATaskError, or
+  // InvalidTaskCompletionError when `occurrence` is not YYYY-MM-DD.
+  DocumentRecord completeTask(const std::string& relativePath,
+                              const std::optional<std::string>& occurrence = std::nullopt,
+                              const std::string& today = "");
 
  private:
   DocumentRecord writeAndIndex(const std::string& relativePath,

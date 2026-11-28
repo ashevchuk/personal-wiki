@@ -1450,11 +1450,17 @@ std::string AgentRuntime::executeTool(Session& session, const std::string& name,
     }
     nlohmann::json arr = nlohmann::json::array();
     for (const auto& row : result.rows) {
-      arr.push_back(nlohmann::json{{"path", row.path},
-                                   {"title", row.title},
-                                   {"visibility", row.visibility},
-                                   {"updatedAt", row.updatedAt},
-                                   {"tags", row.tagsFlat}});
+      nlohmann::json item{{"path", row.path},
+                          {"title", row.title},
+                          {"visibility", row.visibility},
+                          {"updatedAt", row.updatedAt},
+                          {"tags", row.tagsFlat}};
+      if (!row.status.empty()) {
+        item["due"] = row.due;
+        item["status"] = row.status;
+        item["missed"] = row.missed;
+      }
+      arr.push_back(std::move(item));
     }
     {
       std::lock_guard<std::mutex> lock(mu_);

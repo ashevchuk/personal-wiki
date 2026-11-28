@@ -35,6 +35,12 @@ struct FrontMatter {
   // another.
   std::string due;
   std::string recur;
+  // Task completion (`type: task` only; inert on anything else). One-off
+  // task: non-empty means closed, the value is the completion date.
+  // Recurring task: "closed through this date, inclusive". Plain string,
+  // interpreted at query time like `due`. Written to disk only when
+  // non-empty, so non-task documents never grow a `done:` key.
+  std::string done;
 };
 
 struct ParsedDocument {
@@ -92,6 +98,7 @@ struct ImportedFields {
   std::optional<std::string> visibility;  // "public" or "private" only
   std::optional<std::string> due;
   std::optional<std::string> recur;
+  std::optional<std::string> done;
   std::optional<std::vector<std::string>> tags;
 };
 

@@ -348,4 +348,11 @@ CREATE TABLE embedding_chunk_progress (
 );
 )sql";
 
+// Migration 13: a task's `done` front-matter value, same column shape and
+// NOT NULL DEFAULT '' reasoning as migration 9's due_at/recur. '' means
+// open (or not a task at all); interpretation lives in CalendarQueries.
+inline constexpr const char* kMigration13 = R"sql(
+ALTER TABLE documents ADD COLUMN done_at TEXT NOT NULL DEFAULT '';
+)sql";
+
 }  // namespace wikicore::index::schema

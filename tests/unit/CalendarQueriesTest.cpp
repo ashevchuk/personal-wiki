@@ -362,3 +362,121 @@ TEST_CASE("CalendarQueries: an invalid date range returns nothing rather than "
   REQUIRE(cal.eventsBetween("not-a-date", "2026-03-31", true).empty());
   REQUIRE(cal.eventsBetween("2026-03-31", "2026-03-01", true).empty());  // end before start
 }
+
+// --- taskState (pure logic, no DB) -------------------------------------
+
+TEST_CASE("taskState: one-off task is open, overdue, or done", "[CalendarQueries]") {
+  const auto open = taskState("2026-12-05", "", "", "2026-12-01");
+  REQUIRE(open.status == TaskStatus::kOpen);
+  REQUIRE(open.nextOpenDate == "2026-12-05");
+  REQUIRE(open.missed == 0);
+
+  const auto dueToday = taskState("2026-12-05T16:00", "", "", "2026-12-05");
+  REQUIRE(dueToday.status == TaskStatus::kOpen);
+
+  const auto overdue = taskState("2026-12-05", "", "", "2026-12-06");
+  REQUIRE(overdue.status == TaskStatus::kOverdue);
+  REQUIRE(overdue.missed == 1);
+
+  const auto doneEarly = taskState("2026-12-05", "", "2026-11-30", "2026-12-06");
+  REQUIRE(doneEarly.status == TaskStatus::kDone);
+  REQUIRE(doneEarly.nextOpenDate.empty());
+}
+
+TEST_CASE("taskState: a task without a due date is open until done, never overdue",
+          "[CalendarQueries]") {
+  REQUIRE(taskState("", "", "", "2026-12-06").status == TaskStatus::kOpen);
+  REQUIRE(taskState("", "", "2026-12-01", "2026-12-06").status == TaskStatus::kDone);
+  REQUIRE(taskState("garbage", "", "", "2026-12-06").status == TaskStatus::kOpen);
+}
+
+TEST_CASE("taskState: a malformed done reads as empty", "[CalendarQueries]") {
+  REQUIRE(taskState("2026-12-05", "", "yes", "2026-12-06").status == TaskStatus::kOverdue);
+  REQUIRE(taskState("2026-12-05", "", "2026-12-04T09:30", "2026-12-06").status ==
+          TaskStatus::kDone);
+}
+
+TEST_CASE("taskState: recurring done is a closed-through watermark", "[CalendarQueries]") {
+  // Monthly on the 5th from January; closed through November.
+  const auto paidUp = taskState("2026-01-05", "monthly", "2026-11-05", "2026-11-28");
+  REQUIRE(paidUp.status == TaskStatus::kOpen);
+  REQUIRE(paidUp.nextOpenDate == "2026-12-05");
+  REQUIRE(paidUp.missed == 0);
+
+  // Closed through September, today is late November: October and
+  // November are missed, the earliest open one is October.
+  const auto behind = taskState("2026-01-05", "monthly", "2026-09-05", "2026-11-28");
+  REQUIRE(behind.status == TaskStatus::kOverdue);
+  REQUIRE(behind.nextOpenDate == "2026-10-05");
+  REQUIRE(behind.missed == 2);
+
+  // A watermark between occurrences closes only the ones on or before it.
+  const auto between = taskState("2026-01-05", "monthly", "2026-10-20", "2026-11-28");
+  REQUIRE(between.nextOpenDate == "2026-11-05");
+  REQUIRE(between.missed == 1);
+
+  // Never done at all.
+  const auto never = taskState("2026-10-05", "monthly", "", "2026-11-28");
+  REQUIRE(never.nextOpenDate == "2026-10-05");
+  REQUIRE(never.missed == 2);
+}
+
+TEST_CASE("taskState: an exhausted recurring series is done", "[CalendarQueries]") {
+  const auto counted = taskState("2026-01-05", "monthly;count=3", "2026-03-05", "2026-11-28");
+  REQUIRE(counted.status == TaskStatus::kDone);
+  REQUIRE(counted.nextOpenDate.empty());
+
+  const auto until = taskState("2026-01-05", "monthly;until=2026-02-28", "2026-02-05", "2026-11-28");
+  REQUIRE(until.status == TaskStatus::kDone);
+
+  const auto unpaidLast = taskState("2026-01-05", "monthly;count=3", "2026-02-05", "2026-11-28");
+  REQUIRE(unpaidLast.status == TaskStatus::kOverdue);
+  REQUIRE(unpaidLast.nextOpenDate == "2026-03-05");
+  REQUIRE(unpaidLast.missed == 1);
+}
+
+TEST_CASE("taskState: an unparseable recur makes the task a one-off", "[CalendarQueries]") {
+  const auto s = taskState("2026-10-05", "fortnightly", "", "2026-11-28");
+  REQUIRE(s.status == TaskStatus::kOverdue);
+  REQUIRE(s.missed == 1);
+  REQUIRE(taskState("2026-10-05", "fortnightly", "2026-10-05", "2026-11-28").status ==
+          TaskStatus::kDone);
+}
+
+TEST_CASE("eventsBetween: tasks carry kind and per-occurrence status, events do not",
+          "[CalendarQueries]") {
+  TempDb db;
+  Database database(db.path());
+  database.migrate();
+  IndexUpdater updater(database);
+
+  auto task = [](std::string path, std::string due, std::string recur, std::string done) {
+    DocumentIndexEntry e = makeEntry(std::move(path), "public", std::move(due), std::move(recur));
+    e.docType = kTaskType;
+    e.doneAt = std::move(done);
+    return e;
+  };
+  updater.upsertOne(task("rent.md", "2026-09-05", "monthly", "2026-09-05"));
+  updater.upsertOne(task("oneoff.md", "2026-11-10", "", ""));
+  updater.upsertOne(task("closed.md", "2026-11-12", "", "2026-11-11"));
+  updater.upsertOne(makeEntry("standup.md", "public", "2026-11-02", "weekly"));
+
+  CalendarQueries calendar(database);
+  const auto events =
+      calendar.eventsBetween("2026-09-01", "2026-12-31", true, "", {}, "2026-11-28");
+
+  auto statusOf = [&](const std::string& path, const std::string& date) {
+    for (const auto& e : events) {
+      if (e.path == path && e.date == date) return e.kind + "/" + e.status;
+    }
+    return std::string("missing");
+  };
+  REQUIRE(statusOf("rent.md", "2026-09-05") == "task/done");
+  REQUIRE(statusOf("rent.md", "2026-10-05") == "task/overdue");
+  REQUIRE(statusOf("rent.md", "2026-11-05") == "task/overdue");
+  REQUIRE(statusOf("rent.md", "2026-12-05") == "task/open");
+  REQUIRE(statusOf("oneoff.md", "2026-11-10") == "task/overdue");
+  REQUIRE(statusOf("closed.md", "2026-11-12") == "task/done");
+  REQUIRE(statusOf("standup.md", "2026-11-02") == "event/");
+  REQUIRE(statusOf("standup.md", "2026-11-23") == "event/");
+}
