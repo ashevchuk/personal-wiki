@@ -8,6 +8,8 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-11-28
+
 ### Fixed
 
 - Saving a document from the editor no longer corrupts `[[wiki-links]]`
