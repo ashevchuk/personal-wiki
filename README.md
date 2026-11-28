@@ -61,10 +61,11 @@ to touch.
   replacing it. A query like `beet soup` can find
   `recipes/dinner/borscht.md` even with zero words in common, by blending
   FTS5's `bm25()` ranking with cosine similarity over embeddings
-  (Reciprocal Rank Fusion). It's off by default and build-time-optional, so
-  an SBC build stays light unless you opt in; when enabled, embeddings can
-  run locally (`llama.cpp`, nothing ever leaves the machine) or against any
-  OpenAI-compatible API. See [`docs/embeddings.md`](docs/embeddings.md).
+  (Reciprocal Rank Fusion). It's compiled in by default but disabled at
+  runtime until you configure `[embeddings]` in `config.toml`; embeddings
+  can then run locally (`llama.cpp`, nothing ever leaves the machine) or
+  against any OpenAI-compatible API. A lighter build without either is an
+  explicit opt-out at build time. See [`docs/embeddings.md`](docs/embeddings.md).
 
 **Writing and linking**
 
