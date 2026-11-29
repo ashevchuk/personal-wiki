@@ -377,12 +377,12 @@ flowchart TB
         r2["POST /mcp/agent<br/>token with agent_access"]
         r3["PUT /mcp/uploads/{id}"]
     end
-    tools["read: search_documents · get_document · list_tags<br/>list_documents · run_query · get_calendar_events<br/>write: create_document · update_document · attach_file"]
+    tools["read: search_documents · get_document · list_tags<br/>list_documents · run_query · get_calendar_events<br/>write: create_document · update_document<br/>attach_file · complete_task"]
     audit[("mcp_audit_log")]
 
     stdio --> tools
     r1 --> tools
-    r2 -->|"free text → [llm]<br/>reads + create_document only"| tools
+    r2 -->|"free text → [llm]<br/>reads, create_document, complete_task"| tools
     r3 -->|large attachments| tools
     tools -->|every write| audit
 ```
@@ -403,8 +403,8 @@ own switch, independent of `[mcp].write_access`. `enabled`, write access and
 the IP allowlist are global; the only per-token setting is `agent_access`.
 
 `POST /mcp/agent` hands free text to the configured `[llm]`, which may read,
-search and call `create_document`, but never `update_document` or
-`attach_file`. It uses its own `CloudChatClient`, separate from the in-app
+search, `create_document` and `complete_task`, but never `update_document`
+or `attach_file`. It uses its own `CloudChatClient`, separate from the in-app
 agent's.
 
 ## LLM agents
@@ -435,8 +435,8 @@ being available.
 Dependencies come from vcpkg in manifest mode with a pinned baseline. Our
 own code and light dependencies link statically; on a normal build libc,
 libstdc++ and OpenSSL stay dynamic. The cross-compiled ARM build is fully
-static (musl, via zig), see the "Cross-compilation" section of
-[`sbc-deployment.md`](sbc-deployment.md).
+static (musl, via zig), see
+[`sbc-deployment.md`](sbc-deployment.md#path-b--cross-compile-from-an-x86_64-dev-machine).
 
 ```mermaid
 flowchart TB
