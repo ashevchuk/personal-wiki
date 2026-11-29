@@ -113,8 +113,12 @@ inline constexpr const char* kCompleteTaskDescription =
 inline constexpr const char* kMoveDocumentDescription =
     "Move or rename a document. Its attachments move with it, and [[wiki-link]]s and "
     "attachment links in other documents are rewritten to the new path; its id and "
-    "history are kept. Fails if a document exists at new_path, and for a skill document "
-    "or a document a skill links to.";
+    "history are kept. Fails if a document exists at new_path.";
+inline constexpr const char* kMoveDocumentSkillRefusal =
+    " Also fails for a skill document and for a document a skill links to.";
+inline constexpr const char* kDescriptionParamDescription =
+    "One-line summary in front matter (omit to keep current). A document with type "
+    "\"skill\" is offered to MCP clients as a skill only when it has one.";
 inline constexpr const char* kMoveDocumentNewPathDescription =
     "New vault-relative path, e.g. \"archive/foo.md\" (the .md suffix is optional)";
 inline constexpr const char* kCompleteTaskOccurrenceDescription =

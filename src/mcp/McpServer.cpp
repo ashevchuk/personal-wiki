@@ -799,6 +799,9 @@ tool_handler makeCreateDocumentHandler(vault::DocumentService& documents,
       input.due = params.value("due", std::string());
       input.recur = params.value("recur", std::string());
       if (params.contains("done")) input.done = params.value("done", std::string());
+      if (params.contains("description")) {
+        input.description = params.value("description", std::string());
+      }
       // Fail-safe-private applies here exactly as it does to a
       // human-authored save through the HTTP API — an LLM omitting
       // "visibility" (or getting the exact string wrong) must not
@@ -858,6 +861,9 @@ tool_handler makeUpdateDocumentHandler(vault::DocumentService& documents,
       input.recur = params.value("recur", existing.frontMatter.recur);
       input.done = params.value("done", existing.frontMatter.done);
       input.visibility = params.value("visibility", existing.frontMatter.visibility);
+      if (params.contains("description")) {
+        input.description = params.value("description", std::string());
+      }
       input.tags = existing.frontMatter.tags;
       if (params.contains("tags") && params["tags"].is_array()) {
         input.tags = stringItems(params["tags"]);
@@ -1254,6 +1260,7 @@ void runServer(const std::string& serverName, const std::string& serverVersion,
                                 "for a one-off",
                                 false)
             .with_string_param("done", mcp::kDoneParamDescription, false)
+            .with_string_param("description", mcp::kDescriptionParamDescription, false)
             .build();
     srv.register_tool(createDocumentTool,
                        makeCreateDocumentHandler(documents, auditLog, lazyProvider));
@@ -1282,6 +1289,7 @@ void runServer(const std::string& serverName, const std::string& serverVersion,
                                 "New task completion date (see create_document), or \"\" to "
                                 "reopen the task (omit to keep current)",
                                 false)
+            .with_string_param("description", mcp::kDescriptionParamDescription, false)
             .build();
     srv.register_tool(updateDocumentTool,
                        makeUpdateDocumentHandler(documents, auditLog, lazyProvider));
@@ -1297,7 +1305,8 @@ void runServer(const std::string& serverName, const std::string& serverVersion,
 
     tool moveDocumentTool =
         tool_builder("move_document")
-            .with_description(mcp::kMoveDocumentDescription)
+            .with_description(std::string(mcp::kMoveDocumentDescription) +
+                              mcp::kMoveDocumentSkillRefusal)
             .with_string_param("path", "Vault-relative path of the document to move", true)
             .with_string_param("new_path", mcp::kMoveDocumentNewPathDescription, true)
             .build();

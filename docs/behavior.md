@@ -100,12 +100,14 @@ code is built, just what you'll notice as someone using or running it.
   are opt-in and off by default.** An MCP client can't create or modify
   documents unless you explicitly turn that on in `config.toml` or the
   Account page.
-- **Documents with `type: skill` can't be written through MCP at all**,
-  even with write access on: no MCP tool (stdio or remote) and no remote
-  agent call can create one, edit one, change a document's type to
-  `skill`, attach a file to one, or move one. Moving a document that a
-  skill links to is refused too, since the move would rewrite that link. The type is matched ignoring case
-  and surrounding spaces. Skill documents are edited in the web UI only.
+- **Documents with `type: skill` can't be written through MCP by
+  default**, even with write access on: no MCP tool (stdio or remote) and
+  no remote agent call can create one, edit one, change a document's type
+  to `skill`, attach a file to one, or move one. Moving a document that a
+  skill links to is refused too, since the move would rewrite that link.
+  The type is matched ignoring case and surrounding spaces. The Account
+  page's **Allow creating and editing skills** (Remote MCP) lifts this for
+  remote MCP only; stdio and the remote agent stay refused.
 - **A `description` written by hand as a YAML map or list is kept as is**
   when a save leaves the Description field empty; the app cannot show or
   clear it. Replace it with text in the field, or edit the file.

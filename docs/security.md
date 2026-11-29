@@ -152,6 +152,10 @@ that app in a same-origin iframe. No CORS headers are sent at all.
   file is always served as an `application/octet-stream` download.
 - `move_document` is refused for a skill document and for a document a
   skill links to, so a caller-chosen path never lands in a skill's body.
+- Skill documents are read-only to every model-facing write path unless
+  the admin turns on remote skill writes (off by default, needs remote
+  write access, re-checked at upload `PUT`); stdio and `/mcp/agent` never
+  write skills.
 - MCP attachment reads follow the owning document's visibility and reject
   paths outside a co-located `.assets/` folder or with a hidden segment.
   The stdio `dest_path` needs `[mcp].write_access` and creates a new file
@@ -292,7 +296,8 @@ sink.
   result or error, on both transports, and the server stays up.
 - MCP protocol: both revisions (2025-03-26 and 2026-07-28) on both
   transports, header and version validation, `type: skill` documents
-  read-only to every model-facing write path, skills served with digests
+  read-only to every model-facing write path while remote skill writes
+  are off (and to stdio when they are on), skills served with digests
   that match the served bytes.
 - MCP visibility at stdio `scope = "public"`: no tool reveals a private
   document (search, browse, query, tags, calendar, skills), and looking

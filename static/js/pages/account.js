@@ -312,6 +312,12 @@ window.WikiPages = window.WikiPages || {};
       '<p><label class="checkbox-label"><input type="checkbox" id="mcp-remote-write"> ' +
       "Allow create/update through remote MCP (independent of the local " +
       "stdio server's own write-access setting)</label></p>" +
+      '<p><label class="checkbox-label"><input type="checkbox" id="mcp-remote-skill-write"> ' +
+      "Allow creating and editing skills through remote MCP (needs the option " +
+      "above). Skills are instructions MCP clients load into later sessions: " +
+      "with this on, text a model has read (a web page, an attachment) can end " +
+      "up steering every future session. The remote agent endpoint never " +
+      "writes skills.</label></p>" +
       "<h3>Tokens</h3>" +
       "<p>One token per client (Claude Desktop, a Claude Code remote connection, " +
       "a tray app, ...) — each can be regenerated or deleted on its own without " +
@@ -598,6 +604,7 @@ window.WikiPages = window.WikiPages || {};
     var successEl = document.getElementById("mcp-remote-success");
     var enabledCb = document.getElementById("mcp-remote-enabled");
     var writeCb = document.getElementById("mcp-remote-write");
+    var skillWriteCb = document.getElementById("mcp-remote-skill-write");
     var tokenList = document.getElementById("mcp-remote-token-list");
     var cidrList = document.getElementById("mcp-remote-cidr-list");
 
@@ -613,6 +620,7 @@ window.WikiPages = window.WikiPages || {};
     function renderSettings(settings) {
       enabledCb.checked = settings.enabled;
       writeCb.checked = settings.writeEnabled;
+      skillWriteCb.checked = settings.skillWriteEnabled;
 
       cidrList.innerHTML = "";
       if (settings.allowedCidrs.length === 0) {
@@ -848,6 +856,9 @@ window.WikiPages = window.WikiPages || {};
     });
     writeCb.addEventListener("change", function () {
       putFlag("writeEnabled", writeCb.checked);
+    });
+    skillWriteCb.addEventListener("change", function () {
+      putFlag("skillWriteEnabled", skillWriteCb.checked);
     });
 
     document.getElementById("mcp-remote-token-create-btn").addEventListener("click", function () {

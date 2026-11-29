@@ -22,6 +22,12 @@ binaries — check a running/built copy with `wiki-server --version` or
   and rewrites inbound links, like the web UI's move (stdio and remote,
   write access required). It refuses to move a skill document or a
   document a skill links to.
+- Account page → Remote MCP: "Allow creating and editing skills" (off by
+  default, needs remote write access) lets the remote write tools create,
+  edit, attach to and move skill documents. stdio and the remote agent
+  endpoint still never write skills.
+- MCP: `create_document` and `update_document` take a `description`
+  (stdio and remote), which a skill needs to be served.
 - Remote MCP: `get_attachment_begin` returns a single-use download id for
   `GET /mcp/downloads/{id}`, which serves the file without the Bearer
   token for 15 minutes.

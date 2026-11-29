@@ -41,12 +41,13 @@ std::string columnText(sqlite3_stmt* stmt, int index) {
 
 RemoteMcpSettings McpRemoteConfig::get() const {
   sqlite3_stmt* stmt =
-      prepare(db_.handle(), "SELECT enabled, write_enabled "
+      prepare(db_.handle(), "SELECT enabled, write_enabled, skill_write_enabled "
                              "FROM mcp_remote_config WHERE id = 1;");
   RemoteMcpSettings settings;
   if (sqlite3_step(stmt) == SQLITE_ROW) {
     settings.enabled = sqlite3_column_int64(stmt, 0) != 0;
     settings.writeEnabled = sqlite3_column_int64(stmt, 1) != 0;
+    settings.skillWriteEnabled = sqlite3_column_int64(stmt, 2) != 0;
   }
   sqlite3_finalize(stmt);
   return settings;
@@ -72,6 +73,16 @@ void McpRemoteConfig::setWriteEnabled(bool enabled) {
               "INSERT INTO mcp_remote_config(id, enabled, write_enabled) "
               "VALUES (1, 0, ?1) "
               "ON CONFLICT(id) DO UPDATE SET write_enabled = excluded.write_enabled;");
+  sqlite3_bind_int64(stmt, 1, enabled ? 1 : 0);
+  run(db_.handle(), stmt);
+}
+
+void McpRemoteConfig::setSkillWriteEnabled(bool enabled) {
+  sqlite3_stmt* stmt =
+      prepare(db_.handle(),
+              "INSERT INTO mcp_remote_config(id, enabled, write_enabled, skill_write_enabled) "
+              "VALUES (1, 0, 0, ?1) "
+              "ON CONFLICT(id) DO UPDATE SET skill_write_enabled = excluded.skill_write_enabled;");
   sqlite3_bind_int64(stmt, 1, enabled ? 1 : 0);
   run(db_.handle(), stmt);
 }

@@ -1707,6 +1707,134 @@ def run_mcp_move_checks(admin, anon, csrf, mcp_auth, mcp_bin, sandbox):
           and "[[moves/stdio-dst]]" in (body_of("moves/linker.md") or ""), f"reply={result!r}")
 
 
+def run_mcp_skill_write_checks(admin, anon, csrf, mcp_auth, mcp_bin, sandbox):
+    """The admin's skill-write switch: off by default, opens every remote write
+    tool to skill documents only together with write access, is re-checked at
+    upload time, and never reaches stdio."""
+    csrf_hdr = {"X-CSRF-Token": csrf}
+
+    def put_config(body, headers=csrf_hdr, client=admin):
+        status, _, raw = client.put_json("/api/admin/mcp-remote-config", body, headers=headers)
+        return status, (json.loads(raw) if status == 200 and raw else {})
+
+    def remote(name, arguments):
+        _, _, raw = anon.post_json(
+            "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                     "params": {"name": name, "arguments": arguments}}, headers=mcp_auth)
+        result = json.loads(raw).get("result") or {}
+        return result.get("isError"), (result.get("content") or [{}])[0].get("text", "")
+
+    def tools():
+        _, _, raw = anon.post_json("/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+                                   headers=mcp_auth)
+        return {t["name"]: t for t in json.loads(raw)["result"]["tools"]}
+
+    def skill_names():
+        h = {"MCP-Protocol-Version": MODERN_MCP_VERSION, "Mcp-Method": "skills/list", **mcp_auth}
+        _, _, raw = anon.post_json("/mcp", {"jsonrpc": "2.0", "id": 1, "method": "skills/list",
+                                            "params": {"_meta": MODERN_MCP_META}}, headers=h)
+        return {s["frontmatter"]["name"]
+                for s in (json.loads(raw).get("result") or {}).get("skills") or []}
+
+    def body_of(path):
+        status, _, raw = admin.get(f"/api/documents/{path}?content=markdown")
+        return json.loads(raw).get("body") if status == 200 else None
+
+    _, _, raw = admin.get("/api/admin/mcp-remote-config")
+    check("skill writes are off by default", json.loads(raw).get("skillWriteEnabled") is False,
+          raw[:200])
+    status, _ = put_config({"skillWriteEnabled": True}, headers={}, client=anon)
+    check("anon cannot turn skill writes on -> 401", status == 401, f"got {status}")
+    status, _ = put_config({"skillWriteEnabled": True}, headers={})
+    check("admin without CSRF cannot turn skill writes on -> 403", status == 403, f"got {status}")
+    is_error, text = remote("create_document", {"path": "skills/mcp-made.md", "type": "skill",
+                                                "description": "Made over MCP"})
+    check("switch off: remote create_document of a skill refused",
+          is_error is True and "read-only" in text, text)
+    check("switch off: move_document says skills are refused",
+          "skill" in tools()["move_document"]["description"])
+
+    status, settings = put_config({"skillWriteEnabled": True})
+    check("admin turns skill writes on -> 200, other flags unchanged",
+          status == 200 and settings.get("skillWriteEnabled") is True
+          and settings.get("writeEnabled") is True and settings.get("enabled") is True,
+          f"{status} {settings!r}")
+    listed = tools()
+    check("switch on: create/update take a description, move_document no longer warns",
+          "description" in listed["create_document"]["inputSchema"]["properties"]
+          and "description" in listed["update_document"]["inputSchema"]["properties"]
+          and "skill" not in listed["move_document"]["description"])
+
+    is_error, text = remote("create_document", {
+        "path": "skills/mcp-made.md", "type": "skill", "description": "Made over MCP",
+        "body": "Step one.\n"})
+    check("switch on: remote create_document of a skill succeeds", is_error is False, text)
+    check("the new skill is served over skills/list", "mcp-made" in skill_names(),
+          sorted(skill_names()))
+    is_error, text = remote("update_document", {"path": "skills/mcp-made.md",
+                                                "body": "Step two.\n"})
+    check("switch on: remote update_document of a skill succeeds",
+          is_error is False and body_of("skills/mcp-made.md") == "Step two.\n", text)
+    is_error, text = remote("update_document", {"path": "notes/guard-plain.md", "type": "skill",
+                                                "description": "Promoted"})
+    check("switch on: remote update_document can turn a document into a skill",
+          is_error is False and "guard-plain" in skill_names(), text)
+    is_error, text = remote("attach_file", {
+        "path": "skills/mcp-made.md", "filename": "a.txt",
+        "content_base64": base64.b64encode(b"asset").decode()})
+    check("switch on: remote attach_file to a skill succeeds", is_error is False, text)
+    is_error, text = remote("move_document", {"path": "moves/skill-linked.md",
+                                              "new_path": "moves/skill-linked-moved.md"})
+    check("switch on: moving a document a skill links to rewrites the skill",
+          is_error is False
+          and body_of("skills/move-guard.md") == "Read [[moves/skill-linked-moved]].\n",
+          f"{text!r} {body_of('skills/move-guard.md')!r}")
+
+    skill_body = body_of("skills/mcp-made.md")
+    check("the attach_file link landed in the skill body",
+          skill_body.startswith("Step two.\n") and "a.txt" in skill_body, repr(skill_body))
+    _, text = remote("attach_file_begin", {"path": "skills/mcp-made.md", "filename": "late.bin"})
+    ticket = re.search(r"upload_id: ([0-9a-f-]{36})", text)
+    check("switch on: attach_file_begin on a skill issues a ticket", ticket is not None, text)
+
+    status, _ = put_config({"writeEnabled": False})
+    is_error, text = remote("update_document", {"path": "skills/mcp-made.md", "body": "x\n"})
+    check("skill switch on but write access off: skill update refused",
+          is_error is True and "write access is disabled" in text
+          and body_of("skills/mcp-made.md") == skill_body, text)
+    put_config({"writeEnabled": True})
+
+    status, _ = put_config({"skillWriteEnabled": False})
+    status, _, raw = anon.request("PUT", f"/mcp/uploads/{ticket.group(1) if ticket else 'x'}",
+                                  body=b"late", headers={"Content-Type": "application/octet-stream"})
+    check("switch turned off after attach_file_begin: the upload is refused at PUT -> 403",
+          status == 403, f"got {status} body={raw[:200]!r}")
+    is_error, text = remote("update_document", {"path": "skills/mcp-made.md", "body": "x\n"})
+    check("switch off again: remote update_document of a skill refused",
+          is_error is True and body_of("skills/mcp-made.md") == skill_body, text)
+
+    put_config({"skillWriteEnabled": True})
+    proc = subprocess.run([mcp_bin], cwd=os.path.join(sandbox, "mcp-write"), capture_output=True,
+                          text=True, timeout=30, input=json.dumps(
+                              {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+                                  "name": "update_document",
+                                  "arguments": {"path": "skills/mcp-made.md", "body": "x\n"}}})
+                          + "\n")
+    reply = (json.loads(proc.stdout.splitlines()[0]).get("result") or {}) if proc.stdout else {}
+    check("switch on: stdio wiki-mcp still refuses skill writes",
+          reply.get("isError") is True and body_of("skills/mcp-made.md") == skill_body,
+          f"reply={reply!r}")
+    put_config({"skillWriteEnabled": False})
+
+    _, _, audit = admin.get_json("/api/admin/mcp-audit-log")
+    rows = {(e.get("toolName"), e.get("path"), e.get("success"))
+            for e in (audit or {}).get("entries", [])}
+    check("skill writes made with the switch on are audit-logged",
+          {("remote:create_document", "skills/mcp-made.md", True),
+           ("remote:update_document", "skills/mcp-made.md", True),
+           ("remote:attach_file", "skills/mcp-made.md", True)} <= rows)
+
+
 def check_secrets_not_stored(sandbox, secrets, stored_label):
     """No raw credential in the SQLite files: tokens are kept as SHA-256,
     passwords as argon2 hashes."""
@@ -2565,6 +2693,7 @@ def run_checks(sandbox, vault, server_bin):
     run_mcp_input_checks(anon, admin, csrf, mcp_token, mcp_bin, sandbox)
     run_mcp_attachment_checks(admin, anon, csrf, mcp_auth, mcp_bin, sandbox)
     run_mcp_move_checks(admin, anon, csrf, mcp_auth, mcp_bin, sandbox)
+    run_mcp_skill_write_checks(admin, anon, csrf, mcp_auth, mcp_bin, sandbox)
 
     status, _, body = admin.post_json(
         "/mcp",

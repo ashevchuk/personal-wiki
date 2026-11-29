@@ -41,6 +41,7 @@ Json::Value remoteConfigToJson(const McpRemoteConfig& cfg) {
   Json::Value body;
   body["enabled"] = settings.enabled;
   body["writeEnabled"] = settings.writeEnabled;
+  body["skillWriteEnabled"] = settings.skillWriteEnabled;
   Json::Value cidrs(Json::arrayValue);
   for (const auto& c : cfg.listAllowedCidrs()) cidrs.append(c);
   body["allowedCidrs"] = cidrs;
@@ -242,6 +243,9 @@ void registerAdminRoutes(HttpAppFramework& app, VaultRepository& vault,
         if (json->isMember("enabled")) mcpRemoteConfig.setEnabled((*json)["enabled"].asBool());
         if (json->isMember("writeEnabled")) {
           mcpRemoteConfig.setWriteEnabled((*json)["writeEnabled"].asBool());
+        }
+        if (json->isMember("skillWriteEnabled")) {
+          mcpRemoteConfig.setSkillWriteEnabled((*json)["skillWriteEnabled"].asBool());
         }
         callback(HttpResponse::newHttpJsonResponse(remoteConfigToJson(mcpRemoteConfig)));
       },

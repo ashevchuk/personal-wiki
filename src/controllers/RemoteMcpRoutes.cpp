@@ -199,7 +199,7 @@ Json::Value toolSchema(const std::string& name, const std::string& description,
   return tool;
 }
 
-Json::Value buildToolsList(bool writeEnabled) {
+Json::Value buildToolsList(bool writeEnabled, bool skillWriteEnabled) {
   Json::Value tools(Json::arrayValue);
 
   {
@@ -331,6 +331,7 @@ Json::Value buildToolsList(bool writeEnabled) {
           stringParam("Recurrence rule for the calendar (see docs/calendar.md), or omit for a "
                       "one-off");
       props["done"] = stringParam(mcp::kDoneParamDescription);
+      props["description"] = stringParam(mcp::kDescriptionParamDescription);
       tools.append(toolSchema(
           "create_document",
           "Create a new document in the wiki. Fails if a document already "
@@ -354,6 +355,7 @@ Json::Value buildToolsList(bool writeEnabled) {
       props["done"] = stringParam(
           "New task completion date (see create_document), or \"\" to reopen the task (omit "
           "to keep current)");
+      props["description"] = stringParam(mcp::kDescriptionParamDescription);
       tools.append(toolSchema(
           "update_document",
           "Update an existing document. Any field left out keeps its current "
@@ -370,8 +372,9 @@ Json::Value buildToolsList(bool writeEnabled) {
       Json::Value props;
       props["path"] = stringParam("Vault-relative path of the document to move");
       props["new_path"] = stringParam(mcp::kMoveDocumentNewPathDescription);
-      tools.append(
-          toolSchema("move_document", mcp::kMoveDocumentDescription, props, {"path", "new_path"}));
+      std::string description = mcp::kMoveDocumentDescription;
+      if (!skillWriteEnabled) description += mcp::kMoveDocumentSkillRefusal;
+      tools.append(toolSchema("move_document", description, props, {"path", "new_path"}));
     }
     {
       Json::Value props;
@@ -665,7 +668,8 @@ Json::Value handleGetCalendarEvents(CalendarQueries& calendarQueries, const Json
 // remote-HTTP writes apart at a glance without a schema change (a
 // `source` column would need its own migration; this needs none).
 Json::Value handleCreateDocument(DocumentService& documents, McpAuditLog& auditLog,
-                                  const Json::Value& args, const std::string& tokenLabel) {
+                                  const Json::Value& args, const std::string& tokenLabel,
+                                  bool skillWrite) {
   if (!args.isMember("path") || !args["path"].isString() || args["path"].asString().empty()) {
     return toolTextResult("missing 'path'", true);
   }
@@ -678,6 +682,7 @@ Json::Value handleCreateDocument(DocumentService& documents, McpAuditLog& auditL
   input.due = args.get("due", "").asString();
   input.recur = args.get("recur", "").asString();
   if (args.isMember("done")) input.done = args["done"].asString();
+  if (args.isMember("description")) input.description = args["description"].asString();
   input.visibility = args.get("visibility", "private").asString();
   if (args.isMember("tags") && args["tags"].isArray()) {
     for (const auto& t : args["tags"]) {
@@ -686,7 +691,7 @@ Json::Value handleCreateDocument(DocumentService& documents, McpAuditLog& auditL
   }
 
   try {
-    rejectSkillType(input.type);
+    if (!skillWrite) rejectSkillType(input.type);
     const auto rec = documents.create(path, input);
     auditLog.record("remote:create_document", path, true, "created", tokenLabel);
     return toolTextResult("Created " + rec.path);
@@ -715,7 +720,8 @@ Json::Value handleCreateDocument(DocumentService& documents, McpAuditLog& auditL
 }
 
 Json::Value handleUpdateDocument(DocumentService& documents, McpAuditLog& auditLog,
-                                  const Json::Value& args, const std::string& tokenLabel) {
+                                  const Json::Value& args, const std::string& tokenLabel,
+                                  bool skillWrite) {
   if (!args.isMember("path") || !args["path"].isString() || args["path"].asString().empty()) {
     return toolTextResult("missing 'path'", true);
   }
@@ -723,7 +729,7 @@ Json::Value handleUpdateDocument(DocumentService& documents, McpAuditLog& auditL
 
   try {
     const DocumentRecord existing = documents.get(path);
-    rejectSkillType(existing.frontMatter.type);
+    if (!skillWrite) rejectSkillType(existing.frontMatter.type);
 
     DocumentInput input;
     input.title = args.get("title", existing.frontMatter.title).asString();
@@ -733,6 +739,7 @@ Json::Value handleUpdateDocument(DocumentService& documents, McpAuditLog& auditL
     input.recur = args.get("recur", existing.frontMatter.recur).asString();
     input.done = args.get("done", existing.frontMatter.done).asString();
     input.visibility = args.get("visibility", existing.frontMatter.visibility).asString();
+    if (args.isMember("description")) input.description = args["description"].asString();
     input.tags = existing.frontMatter.tags;
     if (args.isMember("tags") && args["tags"].isArray()) {
       input.tags.clear();
@@ -741,7 +748,7 @@ Json::Value handleUpdateDocument(DocumentService& documents, McpAuditLog& auditL
       }
     }
 
-    rejectSkillType(input.type);
+    if (!skillWrite) rejectSkillType(input.type);
     const auto rec = documents.update(path, input);
     auditLog.record("remote:update_document", path, true, "updated", tokenLabel);
     return toolTextResult("Updated " + rec.path);
@@ -813,9 +820,11 @@ Json::Value handleCompleteTask(DocumentService& documents, McpAuditLog& auditLog
 }
 
 // Same operation as the web UI's move and the stdio move_document
-// (DocumentService::rename), refused when it would rewrite a skill.
+// (DocumentService::rename), refused when it would rewrite a skill unless
+// skill writes are on.
 Json::Value handleMoveDocument(DocumentService& documents, McpAuditLog& auditLog,
-                               const Json::Value& args, const std::string& tokenLabel) {
+                               const Json::Value& args, const std::string& tokenLabel,
+                               bool skillWrite) {
   if (!args.isMember("path") || !args["path"].isString() || args["path"].asString().empty()) {
     return toolTextResult("missing 'path'", true);
   }
@@ -827,7 +836,8 @@ Json::Value handleMoveDocument(DocumentService& documents, McpAuditLog& auditLog
   }
   const std::string newPath = args["new_path"].asString();
   try {
-    const auto rewritten = rewritesForModelFacingMove(documents, path, newPath);
+    const auto rewritten = skillWrite ? documents.documentsRewrittenByRename(path, newPath)
+                                      : rewritesForModelFacingMove(documents, path, newPath);
     const auto moved = documents.rename(path, newPath);
     const auto linkers = std::count_if(rewritten.begin(), rewritten.end(),
                                        [&](const std::string& p) { return p != path; });
@@ -866,7 +876,7 @@ constexpr size_t kMaxEncodedAttachmentBytes = 36ull * 1024 * 1024;
 
 Json::Value handleAttachFile(DocumentService& documents, AttachmentService& attachments,
                               McpAuditLog& auditLog, const Json::Value& args,
-                              const std::string& tokenLabel) {
+                              const std::string& tokenLabel, bool skillWrite) {
   if (!args.isMember("path") || !args["path"].isString() || args["path"].asString().empty()) {
     return toolTextResult("missing 'path'", true);
   }
@@ -907,7 +917,8 @@ Json::Value handleAttachFile(DocumentService& documents, AttachmentService& atta
   }
 
   try {
-    rejectSkillType(documents.get(path).frontMatter.type);
+    const auto owner = documents.get(path);
+    if (!skillWrite) rejectSkillType(owner.frontMatter.type);
     const auto attached =
         attachFileAndLink(documents, attachments, path, filename, *decoded);
     auditLog.record("remote:attach_file", path, true, attached.info.relativePath, tokenLabel);
@@ -935,7 +946,7 @@ Json::Value handleAttachFile(DocumentService& documents, AttachmentService& atta
 
 Json::Value handleAttachFileBegin(DocumentService& documents, McpUploadStaging& staging,
                                    McpAuditLog& auditLog, const Json::Value& args,
-                                   const std::string& tokenLabel) {
+                                   const std::string& tokenLabel, bool skillWrite) {
   if (!args.isMember("path") || !args["path"].isString() || args["path"].asString().empty()) {
     return toolTextResult("missing 'path'", true);
   }
@@ -946,7 +957,8 @@ Json::Value handleAttachFileBegin(DocumentService& documents, McpUploadStaging& 
   const std::string path = args["path"].asString();
   const std::string filename = args["filename"].asString();
   try {
-    rejectSkillType(documents.get(path).frontMatter.type);  // must exist, same as attach_file
+    const auto owner = documents.get(path);  // must exist, same as attach_file
+    if (!skillWrite) rejectSkillType(owner.frontMatter.type);
     const std::string id = staging.begin(path, filename, tokenLabel);
     auditLog.record("remote:attach_file_begin", path, true, id, tokenLabel);
     std::string msg;
@@ -1230,11 +1242,13 @@ void registerRemoteMcpRoutes(HttpAppFramework& app, McpRemoteConfig& remoteConfi
               // own" discipline as every filter/route check elsewhere in
               // this app.
               result = settings.writeEnabled
-                           ? handleCreateDocument(documents, auditLog, args, tokenMatch.label)
+                           ? handleCreateDocument(documents, auditLog, args, tokenMatch.label,
+                                                  settings.skillWriteEnabled)
                            : toolTextResult("write access is disabled for remote MCP", true);
             } else if (toolName == "update_document") {
               result = settings.writeEnabled
-                           ? handleUpdateDocument(documents, auditLog, args, tokenMatch.label)
+                           ? handleUpdateDocument(documents, auditLog, args, tokenMatch.label,
+                                                  settings.skillWriteEnabled)
                            : toolTextResult("write access is disabled for remote MCP", true);
             } else if (toolName == "complete_task") {
               result = settings.writeEnabled
@@ -1242,17 +1256,18 @@ void registerRemoteMcpRoutes(HttpAppFramework& app, McpRemoteConfig& remoteConfi
                            : toolTextResult("write access is disabled for remote MCP", true);
             } else if (toolName == "move_document") {
               result = settings.writeEnabled
-                           ? handleMoveDocument(documents, auditLog, args, tokenMatch.label)
+                           ? handleMoveDocument(documents, auditLog, args, tokenMatch.label,
+                                                settings.skillWriteEnabled)
                            : toolTextResult("write access is disabled for remote MCP", true);
             } else if (toolName == "attach_file") {
               result = settings.writeEnabled
                            ? handleAttachFile(documents, attachments, auditLog, args,
-                                               tokenMatch.label)
+                                               tokenMatch.label, settings.skillWriteEnabled)
                            : toolTextResult("write access is disabled for remote MCP", true);
             } else if (toolName == "attach_file_begin") {
               result = settings.writeEnabled
                            ? handleAttachFileBegin(documents, mcpUploads, auditLog, args,
-                                                    tokenMatch.label)
+                                                    tokenMatch.label, settings.skillWriteEnabled)
                            : toolTextResult("write access is disabled for remote MCP", true);
             } else {
               return std::nullopt;
@@ -1326,7 +1341,7 @@ void registerRemoteMcpRoutes(HttpAppFramework& app, McpRemoteConfig& remoteConfi
             return;
           }
           if (method == "tools/list") {
-            Json::Value result = buildToolsList(settings.writeEnabled);
+            Json::Value result = buildToolsList(settings.writeEnabled, settings.skillWriteEnabled);
             result["resultType"] = "complete";
             result["_meta"] = modernResultMeta();
             result["ttlMs"] = static_cast<Json::Int64>(mcp::kToolsListTtlMs);
@@ -1393,7 +1408,7 @@ void registerRemoteMcpRoutes(HttpAppFramework& app, McpRemoteConfig& remoteConfi
 
         if (method == "tools/list") {
           callback(HttpResponse::newHttpJsonResponse(
-              jsonRpcResult(id, buildToolsList(settings.writeEnabled))));
+              jsonRpcResult(id, buildToolsList(settings.writeEnabled, settings.skillWriteEnabled))));
           return;
         }
 
@@ -1506,7 +1521,10 @@ void registerRemoteMcpRoutes(HttpAppFramework& app, McpRemoteConfig& remoteConfi
         try {
           // Re-checked here: the document may have become a skill after
           // attach_file_begin issued the ticket.
-          rejectSkillType(documents.get(ticket->documentPath).frontMatter.type);
+          const auto owner = documents.get(ticket->documentPath);
+          if (!(settings.writeEnabled && settings.skillWriteEnabled)) {
+            rejectSkillType(owner.frontMatter.type);
+          }
           const auto attached = attachFileAndLink(documents, attachments,
                                                    ticket->documentPath, filename, bytes);
           mcpUploads.remove(uploadId);

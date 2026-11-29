@@ -224,3 +224,32 @@ TEST_CASE("McpRemoteConfig::addAllowedCidr is idempotent (a duplicate add "
   cfg.addAllowedCidr("203.0.113.0/24");
   REQUIRE(cfg.listAllowedCidrs().size() == 1);
 }
+
+TEST_CASE("McpRemoteConfig: skill writes default off and are independent of the other flags",
+          "[McpRemoteConfig]") {
+  TempDb db;
+  Database database(db.path());
+  database.migrate();
+  McpRemoteConfig cfg(database);
+  REQUIRE_FALSE(cfg.get().skillWriteEnabled);
+
+  // First-ever write to the singleton row comes from this setter.
+  cfg.setSkillWriteEnabled(true);
+  auto settings = cfg.get();
+  REQUIRE(settings.skillWriteEnabled);
+  REQUIRE_FALSE(settings.enabled);
+  REQUIRE_FALSE(settings.writeEnabled);
+
+  cfg.setEnabled(true);
+  cfg.setWriteEnabled(true);
+  cfg.setWriteEnabled(false);
+  settings = cfg.get();
+  REQUIRE(settings.skillWriteEnabled);
+  REQUIRE(settings.enabled);
+  REQUIRE_FALSE(settings.writeEnabled);
+
+  cfg.setSkillWriteEnabled(false);
+  settings = cfg.get();
+  REQUIRE_FALSE(settings.skillWriteEnabled);
+  REQUIRE(settings.enabled);
+}

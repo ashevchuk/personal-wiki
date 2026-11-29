@@ -140,11 +140,12 @@ MCP client (it starts a new `wiki-mcp`), to expose five
 more tools:
 
 - **create_document**(path, title?, body?, type?, visibility?, tags?, due?,
-  recur?, done?) —
+  recur?, done?, description?) —
   fails if a document already exists at `path`. `.md` is appended if
-  missing. `visibility` defaults to `"private"`.
+  missing. `visibility` defaults to `"private"`. `description` is the
+  front-matter summary a [skill](#skills) needs to be served.
 - **update_document**(path, title?, body?, type?, visibility?, tags?, due?,
-  recur?, done?) —
+  recur?, done?, description?) —
   a genuine *partial* update: any field you leave out keeps its current
   value. This differs from the HTTP `PUT` route, which always replaces
   every field. It fails if `path` doesn't exist yet.
@@ -196,7 +197,8 @@ checks, atomic write and index update. `update_document` and
 `attach_file` snapshot the previous version like any other save, so MCP
 edits can be undone from `/history/{path}`.
 
-**Skill documents are read-only to every model-facing write path.** A
+**Skill documents are read-only to every model-facing write path by
+default.** A
 document whose front-matter `type` is `skill` (ignoring case and
 surrounding whitespace) is instructions that MCP clients may load into
 later sessions, so `create_document` and `update_document` refuse to
@@ -209,8 +211,11 @@ applies to `create_document` in the remote agent endpoint.
 skill links to: the move writes the new path into every inbound link, so
 the caller would choose text that lands in the skill. Each refusal
 names skill documents as read-only over MCP and is audit-logged as a
-failure. The web UI (admin session) is the only way to write a skill
-document (`vault::rejectSkillType`, `src/vault/SkillDocuments.h`).
+failure (`vault::rejectSkillType`, `src/vault/SkillDocuments.h`). Skill
+documents are written in the web UI (admin session), or over remote MCP
+once the admin turns on **Allow creating and editing skills** (see
+"Remote (HTTP) transport" below). stdio `wiki-mcp` and the remote agent
+endpoint never write skills.
 
 When `write_access` is `false` (the default), the five write tools are
 absent from `tools/list`.
@@ -344,6 +349,16 @@ managed on the Account page and stored in SQLite, without a restart:
   only controls the local stdio server. Enables `create_document`,
   `update_document`, `attach_file`, `complete_task` and `move_document`
   over the network.
+- **Allow creating and editing skills** — off by default, effective only
+  together with write access. Lifts the skill-document refusals above for
+  the remote write tools: `create_document`/`update_document` may create,
+  edit or retype a skill, `attach_file`/`attach_file_begin` may attach to
+  one, and `move_document` may move one or a document a skill links to.
+  The upload `PUT` checks the switch again, so a ticket issued while it
+  was on is refused with `403` once it is off. The remote agent endpoint
+  is not affected. A skill steers every later session that loads it, so
+  with this on, a prompt injection in anything a model reads can become a
+  standing instruction; every such write is in `mcp_audit_log`.
 
   Remote write access also adds **attach_file_begin**, which isn't
   registered on stdio at all: it returns an `upload_id`, and the client

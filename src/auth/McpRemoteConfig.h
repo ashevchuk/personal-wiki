@@ -11,6 +11,9 @@ namespace wikicore::auth {
 struct RemoteMcpSettings {
   bool enabled = false;
   bool writeEnabled = false;
+  // Lets the remote write tools touch `type: skill` documents; effective
+  // only together with writeEnabled. Never applies to POST /mcp/agent.
+  bool skillWriteEnabled = false;
 };
 
 // One row of mcp_remote_tokens, for display only — never the raw token or
@@ -70,6 +73,7 @@ class McpRemoteConfig {
   RemoteMcpSettings get() const;
   void setEnabled(bool enabled);
   void setWriteEnabled(bool enabled);
+  void setSkillWriteEnabled(bool enabled);
 
   // Newest first.
   std::vector<RemoteMcpToken> listTokens() const;
