@@ -842,8 +842,12 @@ Json::Value handleMoveDocument(DocumentService& documents, McpAuditLog& auditLog
     const auto linkers = std::count_if(rewritten.begin(), rewritten.end(),
                                        [&](const std::string& p) { return p != path; });
     auditLog.record("remote:move_document", path, true, moved.path, tokenLabel);
-    return toolTextResult("Moved " + path + " to " + moved.path + "; rewrote links in " +
-                          std::to_string(linkers) + " other document(s)");
+    std::string message = "Moved " + path + " to " + moved.path + "; rewrote links in " +
+                          std::to_string(linkers) + " other document(s)";
+    if (const auto change = skillNameChange(moved.frontMatter.type, path, moved.path)) {
+      message += "; " + describeSkillNameChange(*change);
+    }
+    return toolTextResult(message);
   } catch (const DocumentNotFoundError&) {
     auditLog.record("remote:move_document", path, false, "document not found", tokenLabel);
     return toolTextResult("document not found: " + path, true);

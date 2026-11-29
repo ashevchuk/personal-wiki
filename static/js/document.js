@@ -62,7 +62,17 @@ window.WikiDocument = (function () {
           })
           .then(function (data) {
             var dest = (data && data.newPath) || newPath;
-            window.location.href = basePath + "/d/" + encodeVaultPath(dest);
+            var go = function () {
+              window.location.href = basePath + "/d/" + encodeVaultPath(dest);
+            };
+            var change = data && data.skillName;
+            if (!change) return go();
+            return WikiDialog.alert(
+              change.from
+                ? 'MCP clients now see this skill as "' + change.to + '" instead of "' +
+                    change.from + '".'
+                : 'This document is now served to MCP clients as skill "' + change.to + '".'
+            ).then(go);
           })
           .catch(function (err) {
             WikiDialog.alert("Rename failed: " + err.message);

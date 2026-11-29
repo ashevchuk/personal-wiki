@@ -7,6 +7,7 @@
 #include "util/WikiLinks.h"
 #include "vault/FrontMatter.h"
 #include "vault/PathGuard.h"
+#include "vault/SkillCatalog.h"
 
 #include <drogon/HttpResponse.h>
 #include <drogon/MultiPart.h>
@@ -388,6 +389,12 @@ void registerDocumentRoutes(HttpAppFramework& app, VaultRepository& vault,
           Json::Value body;
           body["oldPath"] = oldPath;
           body["newPath"] = rec.path;
+          if (const auto change = skillNameChange(rec.frontMatter.type, oldPath, rec.path)) {
+            Json::Value skillName;
+            skillName["from"] = change->from;
+            skillName["to"] = change->to;
+            body["skillName"] = skillName;
+          }
           callback(HttpResponse::newHttpJsonResponse(body));
         } catch (const PathTraversalError&) {
           callback(jsonError(k400BadRequest, "invalid path"));

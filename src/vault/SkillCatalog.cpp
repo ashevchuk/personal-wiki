@@ -1,6 +1,7 @@
 #include "vault/SkillCatalog.h"
 
 #include "index/Statement.h"
+#include "util/MarkdownProse.h"
 #include "util/Sha256.h"
 #include "vault/SkillDocuments.h"
 
@@ -157,6 +158,20 @@ std::optional<std::string> skillNameForPath(std::string_view documentPath) {
   return name;
 }
 
+std::optional<SkillNameChange> skillNameChange(std::string_view type, std::string_view oldPath,
+                                               std::string_view newPath) {
+  if (!isSkillType(type)) return std::nullopt;
+  const auto from = skillNameForPath(oldPath);
+  const auto to = skillNameForPath(newPath);
+  if (from == to) return std::nullopt;
+  return SkillNameChange{from.value_or(""), to.value_or("")};
+}
+
+std::string describeSkillNameChange(const SkillNameChange& change) {
+  if (change.from.empty()) return "it is now served to MCP clients as skill '" + change.to + "'";
+  return "MCP clients now see this skill as '" + change.to + "' instead of '" + change.from + "'";
+}
+
 std::string percentEncodePathSegment(std::string_view segment) {
   static constexpr char kHex[] = "0123456789ABCDEF";
   std::string out;
@@ -173,12 +188,10 @@ std::string percentEncodePathSegment(std::string_view segment) {
   return out;
 }
 
-std::string rewriteOwnAssetLinks(std::string_view body, std::string_view documentPath,
-                                 const std::vector<std::string>& assetFiles) {
-  if (assetFiles.empty()) return std::string(body);
-  const std::set<std::string> files(assetFiles.begin(), assetFiles.end());
-  const OwnAssetPrefixes prefixes = ownAssetPrefixes(documentPath);
+namespace {
 
+std::string rewriteOwnAssetLinksInProse(std::string_view body, const OwnAssetPrefixes& prefixes,
+                                        const std::set<std::string>& files) {
   std::string out;
   out.reserve(body.size());
   std::size_t copied = 0;
@@ -230,6 +243,18 @@ std::string rewriteOwnAssetLinks(std::string_view body, std::string_view documen
   }
   out.append(body.substr(copied));
   return out;
+}
+
+}  // namespace
+
+std::string rewriteOwnAssetLinks(std::string_view body, std::string_view documentPath,
+                                 const std::vector<std::string>& assetFiles) {
+  if (assetFiles.empty()) return std::string(body);
+  const std::set<std::string> files(assetFiles.begin(), assetFiles.end());
+  const OwnAssetPrefixes prefixes = ownAssetPrefixes(documentPath);
+  return util::mapMarkdownProse(body, [&](std::string_view prose) {
+    return rewriteOwnAssetLinksInProse(prose, prefixes, files);
+  });
 }
 
 std::string renderSkillMarkdown(std::string_view name, std::string_view description,

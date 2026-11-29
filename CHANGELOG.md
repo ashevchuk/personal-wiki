@@ -22,7 +22,11 @@ binaries — check a running/built copy with `wiki-server --version` or
   stay encoded.
 - `[[wiki-links]]` and links inside fenced code blocks and inline code are
   no longer rewritten by a move, rendered as links or counted as
-  backlinks.
+  backlinks, and served skills keep links inside code as written.
+- Moving a skill document to a file name another skill already uses, or
+  one that gives no valid skill name, silently stopped serving the
+  skill(s); such a move is now refused. A move that changes a skill's
+  name reports it (`move_document` result, web UI notice).
 
 ### Added
 

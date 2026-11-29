@@ -316,8 +316,7 @@ window.WikiPages = window.WikiPages || {};
       "Allow creating and editing skills through remote MCP (needs the option " +
       "above). Skills are instructions MCP clients load into later sessions: " +
       "with this on, text a model has read (a web page, an attachment) can end " +
-      "up steering every future session. The remote agent endpoint never " +
-      "writes skills.</label></p>" +
+      "up steering every future session.</label></p>" +
       "<h3>Tokens</h3>" +
       "<p>One token per client (Claude Desktop, a Claude Code remote connection, " +
       "a tray app, ...) — each can be regenerated or deleted on its own without " +

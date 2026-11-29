@@ -977,8 +977,12 @@ tool_handler makeMoveDocumentHandler(vault::DocumentService& documents,
       const auto linkers = std::count_if(rewritten.begin(), rewritten.end(),
                                          [&](const std::string& p) { return p != path; });
       auditLog.record("move_document", path, true, moved.path);
-      return textContent("Moved " + path + " to " + moved.path + "; rewrote links in " +
-                         std::to_string(linkers) + " other document(s)");
+      std::string message = "Moved " + path + " to " + moved.path + "; rewrote links in " +
+                            std::to_string(linkers) + " other document(s)";
+      if (const auto change = vault::skillNameChange(moved.frontMatter.type, path, moved.path)) {
+        message += "; " + vault::describeSkillNameChange(*change);
+      }
+      return textContent(message);
     } catch (const vault::DocumentNotFoundError&) {
       auditLog.record("move_document", path, false, "document not found");
       throw mcp_exception(error_code::invalid_params, "document not found: " + path);

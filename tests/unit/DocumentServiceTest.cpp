@@ -867,3 +867,44 @@ TEST_CASE("rewritesForModelFacingMove sees every link form a skill can use",
   // A mention inside code is not a link, so the move does not touch the skill.
   REQUIRE(vault::rewritesForModelFacingMove(svc, "notes/in-code.md", "x/c.md").empty());
 }
+
+TEST_CASE("DocumentService::rename never leaves a skill unserved", "[DocumentService]") {
+  TempEnv env;
+  index::Database db(env.dbPath());
+  db.migrate();
+  index::IndexUpdater indexUpdater(db);
+  index::SnapshotStore snapshots(db);
+  vault::VaultRepository repo(env.vaultRoot());
+  vault::DocumentService svc(repo, indexUpdater, snapshots);
+
+  const auto create = [&](const std::string& path, const std::string& type) {
+    vault::DocumentInput input;
+    input.title = path;
+    input.type = type;
+    input.body = "x\n";
+    svc.create(path, input);
+  };
+  create("skills/deploy_steps.md", "skill");
+  create("skills/ship.md", "skill");
+  create("notes/ship_it.md", "note");
+  create("skills/bad name.md", "skill");
+
+  // Another skill already has the name.
+  REQUIRE_THROWS_AS(svc.rename("skills/ship.md", "ops/deploy-steps.md"),
+                    vault::InvalidDocumentMoveError);
+  REQUIRE(fs::exists(env.vaultRoot() / "skills/ship.md"));
+  REQUIRE_FALSE(fs::exists(env.vaultRoot() / "ops/deploy-steps.md"));
+  // A file name that gives no valid name.
+  REQUIRE_THROWS_AS(svc.rename("skills/ship.md", "skills/ship it.md"),
+                    vault::InvalidDocumentMoveError);
+  // A non-skill with the same name is no conflict, nor is a folder change.
+  REQUIRE(svc.rename("skills/ship.md", "skills/ship_it.md").path == "skills/ship_it.md");
+  REQUIRE(svc.rename("skills/ship_it.md", "archive/skills/ship_it.md").path ==
+          "archive/skills/ship_it.md");
+  // An already unserved skill may move to another unserved name, or become served.
+  REQUIRE(svc.rename("skills/bad name.md", "skills/still bad.md").path == "skills/still bad.md");
+  REQUIRE(svc.rename("skills/still bad.md", "skills/fixed.md").path == "skills/fixed.md");
+  // Non-skills are never checked.
+  REQUIRE(svc.rename("notes/ship_it.md", "notes/deploy steps.md").path ==
+          "notes/deploy steps.md");
+}

@@ -292,6 +292,12 @@ A document is served as a skill when:
   skill does and when to use it; the client chooses skills by it);
 - no other skill document gives the same name (if two do, neither is
   served);
+
+  A move or rename (web UI or `move_document`) that would break either
+  rule for a skill is refused: a file name with no valid name, or one
+  another skill already has. A rename that changes the name says so
+  (`move_document` result, a notice in the web UI), since clients find the
+  skill by name; moving to another folder keeps it.
 - with its attachments it stays within 512 files and 16 MiB;
 - it is visible at the transport's scope (`[mcp].scope` for stdio, admin
   for remote), checked against the document's own front matter.
@@ -304,7 +310,8 @@ one, and the body, with links into the document's own `.assets/` folder
 rewritten to `assets/<file>` (every form the app writes: `<stem>.assets/`,
 `<vault path>.assets/`, `assets/<vault path>.assets/` and a path-absolute
 `/.../assets/<vault path>.assets/`, optionally after `./`; links with a
-scheme or host, including the wiki's own full URLs, are left alone).
+scheme or host, including the wiki's own full URLs, and links inside code
+are left alone).
 `skills/list` and `skills/get` return each
 skill's frontmatter and the size and `sha256:` digest of every file;
 `resources/read` returns `SKILL.md` and text attachments as `text`, other

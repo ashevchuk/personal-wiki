@@ -33,7 +33,21 @@ inline constexpr std::string_view kSkillAssetsDir = "assets";
 // any character outside [a-z0-9-], e.g. non-ASCII or a space).
 std::optional<std::string> skillNameForPath(std::string_view documentPath);
 
-// Markdown link destinations in `body` that point at a file of the
+// How moving a document of type `type` from `oldPath` to `newPath` changes
+// the skill name MCP clients see. nullopt when it is not a skill or the
+// name stays; an empty `from` means the old file name gave no valid name.
+struct SkillNameChange {
+  std::string from;
+  std::string to;
+};
+std::optional<SkillNameChange> skillNameChange(std::string_view type, std::string_view oldPath,
+                                               std::string_view newPath);
+
+// One sentence for a move result, e.g. "MCP clients now see this skill as
+// 'b' instead of 'a'".
+std::string describeSkillNameChange(const SkillNameChange& change);
+
+// Markdown link destinations in `body`, outside code, that point at a file of the
 // document's own `.assets/` folder (any of the forms the app writes:
 // `assets/<vault path>`, `<base>/assets/<vault path>`, percent-encoded or
 // not) become `assets/<file>`, relative to the skill root. Other links are

@@ -33,6 +33,10 @@ code is built, just what you'll notice as someone using or running it.
   encoded. Code is never touched: fenced blocks and `inline code` are left
   as written, and `[[...]]` inside code is not a link anywhere (rendering,
   backlinks). Indented code blocks (four spaces) count as text.
+- **A skill's name comes from its file name**, so renaming a `type: skill`
+  document renames the skill MCP clients see; the move tells you the new
+  name. A move that would give a skill a name another skill already has,
+  or no valid name, is refused instead of silently unserving both.
 - **If you edit vault files directly** (a text editor, `git pull`, a
   sync tool) while `wiki-server` is running, it usually notices within
   about a second and updates search automatically. This is best-effort,

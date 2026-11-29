@@ -1835,6 +1835,68 @@ def run_mcp_skill_write_checks(admin, anon, csrf, mcp_auth, mcp_bin, sandbox):
            ("remote:attach_file", "skills/mcp-made.md", True)} <= rows)
 
 
+def run_skill_move_checks(admin, anon, csrf, mcp_auth):
+    """A move never leaves a skill unserved, and says when it renames one."""
+    csrf_hdr = {"X-CSRF-Token": csrf}
+
+    def skill_names():
+        h = {"MCP-Protocol-Version": MODERN_MCP_VERSION, "Mcp-Method": "skills/list", **mcp_auth}
+        _, _, raw = anon.post_json("/mcp", {"jsonrpc": "2.0", "id": 1, "method": "skills/list",
+                                            "params": {"_meta": MODERN_MCP_META}}, headers=h)
+        return {s["frontmatter"]["name"]
+                for s in (json.loads(raw).get("result") or {}).get("skills") or []}
+
+    for path in ("skillmove/alpha.md", "skillmove/beta.md"):
+        status, _, raw = admin.post_json(
+            "/api/documents", {"path": path, "title": path, "type": "skill",
+                               "description": "Skill move check", "body": "x\n"},
+            headers=csrf_hdr)
+        check(f"web admin creates skill {path}", status in (200, 201), f"got {status}")
+    check("both skills are served", {"alpha", "beta"} <= skill_names(), sorted(skill_names()))
+
+    status, _, raw = admin.post_json("/api/documents/move",
+                                     {"oldPath": "skillmove/beta.md", "newPath": "elsewhere/alpha.md"},
+                                     headers=csrf_hdr)
+    check("web move onto another skill's name -> 400 with the reason, nothing moved",
+          status == 400 and b"already used by another skill" in raw
+          and {"alpha", "beta"} <= skill_names(), f"{status} {raw[:200]!r}")
+    status, _, raw = admin.post_json("/api/documents/move",
+                                     {"oldPath": "skillmove/beta.md", "newPath": "skillmove/be ta.md"},
+                                     headers=csrf_hdr)
+    check("web move to a file name with no valid skill name -> 400",
+          status == 400 and b"valid skill name" in raw and "beta" in skill_names(),
+          f"{status} {raw[:200]!r}")
+
+    status, _, raw = admin.post_json("/api/documents/move",
+                                     {"oldPath": "skillmove/beta.md", "newPath": "skillmove/gamma.md"},
+                                     headers=csrf_hdr)
+    body = json.loads(raw) if status == 200 else {}
+    check("web move that renames a skill reports the old and new name",
+          body.get("skillName") == {"from": "beta", "to": "gamma"}
+          and "gamma" in skill_names() and "beta" not in skill_names(), f"{status} {body!r}")
+    status, _, raw = admin.post_json("/api/documents/move",
+                                     {"oldPath": "skillmove/gamma.md", "newPath": "other/gamma.md"},
+                                     headers=csrf_hdr)
+    check("web move to another folder keeps the name and reports nothing",
+          status == 200 and "skillName" not in json.loads(raw), raw[:200])
+
+    admin.put_json("/api/admin/mcp-remote-config", {"skillWriteEnabled": True}, headers=csrf_hdr)
+    _, _, raw = anon.post_json("/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+        "name": "move_document",
+        "arguments": {"path": "other/gamma.md", "new_path": "other/delta.md"}}}, headers=mcp_auth)
+    text = ((json.loads(raw).get("result") or {}).get("content") or [{}])[0].get("text", "")
+    check("remote move_document says the skill name changed",
+          "now see this skill as 'delta' instead of 'gamma'" in text, text)
+    _, _, raw = anon.post_json("/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+        "name": "move_document",
+        "arguments": {"path": "other/delta.md", "new_path": "other/alpha.md"}}}, headers=mcp_auth)
+    result = json.loads(raw).get("result") or {}
+    check("remote move_document onto another skill's name is refused",
+          result.get("isError") is True
+          and "already used by another skill" in result["content"][0]["text"], result)
+    admin.put_json("/api/admin/mcp-remote-config", {"skillWriteEnabled": False}, headers=csrf_hdr)
+
+
 def check_secrets_not_stored(sandbox, secrets, stored_label):
     """No raw credential in the SQLite files: tokens are kept as SHA-256,
     passwords as argon2 hashes."""
@@ -2694,6 +2756,7 @@ def run_checks(sandbox, vault, server_bin):
     run_mcp_attachment_checks(admin, anon, csrf, mcp_auth, mcp_bin, sandbox)
     run_mcp_move_checks(admin, anon, csrf, mcp_auth, mcp_bin, sandbox)
     run_mcp_skill_write_checks(admin, anon, csrf, mcp_auth, mcp_bin, sandbox)
+    run_skill_move_checks(admin, anon, csrf, mcp_auth)
 
     status, _, body = admin.post_json(
         "/mcp",

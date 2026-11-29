@@ -7,6 +7,8 @@
 #include "util/Uuid.h"
 #include "util/WikiLinks.h"
 #include "vault/PathGuard.h"
+#include "vault/SkillCatalog.h"
+#include "vault/SkillDocuments.h"
 
 #include <filesystem>
 
@@ -194,6 +196,7 @@ DocumentRecord DocumentService::rename(const std::string& oldRelativePathIn,
   if (vault_.exists(newPath)) {
     throw DocumentAlreadyExistsError(newPath);
   }
+  requireSkillStaysServed(oldPath, newPath);
 
   // PathGuard both sides before touching the filesystem — renameDocument
   // does too, but a traversal in `newPath` must fail before the source
@@ -277,6 +280,28 @@ DocumentRecord DocumentService::rename(const std::string& oldRelativePathIn,
   }
 
   return get(newPath);
+}
+
+void DocumentService::requireSkillStaysServed(const std::string& oldPath,
+                                              const std::string& newPath) const {
+  const auto change = skillNameChange(get(oldPath).frontMatter.type, oldPath, newPath);
+  if (!change) return;
+  if (change->to.empty()) {
+    throw InvalidDocumentMoveError(
+        "the new file name does not give a valid skill name (a-z, 0-9 and '-', at most 64), "
+        "so skill '" + change->from + "' would no longer be served");
+  }
+  for (const auto& path : indexUpdater_.allIndexedPaths()) {
+    if (path == oldPath || skillNameForPath(path) != change->to) continue;
+    try {
+      if (!isSkillType(get(path).frontMatter.type)) continue;
+    } catch (const DocumentNotFoundError&) {
+      continue;
+    }
+    throw InvalidDocumentMoveError("skill name '" + change->to +
+                                   "' is already used by another skill document; both would "
+                                   "stop being served, so pick another file name");
+  }
 }
 
 std::vector<std::string> DocumentService::documentsRewrittenByRename(

@@ -111,7 +111,8 @@ class DocumentService {
   // Throws DocumentNotFoundError if the source isn't there,
   // DocumentAlreadyExistsError if the destination is occupied,
   // InvalidDocumentMoveError if either path is empty after trimming
-  // (refusing to invent a document named ".md"), PathTraversalError if
+  // (refusing to invent a document named ".md") or when a skill would stop
+  // being served (see requireSkillStaysServed), PathTraversalError if
   // either path escapes the vault. Same-path after normalization is a
   // no-op and returns the existing record.
   DocumentRecord rename(const std::string& oldRelativePath,
@@ -146,6 +147,11 @@ class DocumentService {
   DocumentRecord writeAndIndex(const std::string& relativePath,
                                 const DocumentInput& input, FrontMatter fm,
                                 std::string_view existingRaw = {});
+
+  // Throws InvalidDocumentMoveError when moving a skill would leave it or
+  // another skill unserved: a file name that gives no valid skill name, or
+  // one whose name another skill document already has.
+  void requireSkillStaysServed(const std::string& oldPath, const std::string& newPath) const;
 
   // `existingId`, or a new id when it is empty or indexed for another path
   // (documents.uuid is UNIQUE).

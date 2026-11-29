@@ -285,3 +285,31 @@ TEST_CASE("rewriteOwnAssetLinks: angle-bracket destinations follow CommonMark", 
   REQUIRE(rewriteOwnAssetLinks("[x](<deploy.assets/a<b.png>)\n", "deploy.md", files) ==
           "[x](<deploy.assets/a<b.png>)\n");
 }
+
+TEST_CASE("rewriteOwnAssetLinks leaves links inside code alone", "[SkillCatalog]") {
+  const std::vector<std::string> files{"diagram.png"};
+  const std::string body =
+      "![d](assets/notes/deploy.assets/diagram.png)\n"
+      "`![d](assets/notes/deploy.assets/diagram.png)`\n"
+      "```\n![d](assets/notes/deploy.assets/diagram.png)\n```\n";
+  REQUIRE(rewriteOwnAssetLinks(body, "notes/deploy.md", files) ==
+          "![d](assets/diagram.png)\n"
+          "`![d](assets/notes/deploy.assets/diagram.png)`\n"
+          "```\n![d](assets/notes/deploy.assets/diagram.png)\n```\n");
+}
+
+TEST_CASE("skillNameChange reports only a changed skill name", "[SkillCatalog]") {
+  REQUIRE_FALSE(skillNameChange("note", "a/x.md", "a/y.md").has_value());
+  REQUIRE_FALSE(skillNameChange("skill", "a/deploy.md", "b/deploy.md").has_value());
+  const auto renamed = skillNameChange("Skill", "a/deploy_steps.md", "a/ship.md");
+  REQUIRE(renamed.has_value());
+  REQUIRE(renamed->from == "deploy-steps");
+  REQUIRE(renamed->to == "ship");
+  REQUIRE(describeSkillNameChange(*renamed) ==
+          "MCP clients now see this skill as 'ship' instead of 'deploy-steps'");
+  const auto nowValid = skillNameChange("skill", "a/bad name.md", "a/good.md");
+  REQUIRE(nowValid.has_value());
+  REQUIRE(nowValid->from.empty());
+  REQUIRE(describeSkillNameChange(*nowValid) ==
+          "it is now served to MCP clients as skill 'good'");
+}
