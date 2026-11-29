@@ -293,9 +293,11 @@ A document is served as a skill when:
 - no other skill document gives the same name (if two do, neither is
   served);
 
-  A move or rename (web UI or `move_document`) that would break either
-  rule for a skill is refused: a file name with no valid name, or one
-  another skill already has. A rename that changes the name says so
+  Creating a skill, turning a document into one, or moving or renaming
+  one (web UI or MCP) is refused when it would break either rule: a file
+  name with no valid name, or one another skill already has. A file
+  edited outside the app can still break them; such a skill is listed as
+  skipped on the admin side. A rename that changes the name says so
   (`move_document` result, a notice in the web UI), since clients find the
   skill by name; moving to another folder keeps it.
 - with its attachments it stays within 512 files and 16 MiB;

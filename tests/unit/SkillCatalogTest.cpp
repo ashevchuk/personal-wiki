@@ -1,6 +1,7 @@
 #include "vault/SkillCatalog.h"
 
 #include "index/Database.h"
+#include "index/IndexBuilder.h"
 #include "index/IndexUpdater.h"
 #include "index/SnapshotStore.h"
 #include "util/Sha256.h"
@@ -47,8 +48,19 @@ struct Fixture {
   DocumentService documents{repo, indexUpdater, snapshots};
   AttachmentService attachments{repo};
   SkillCatalog catalog{db, documents, attachments, repo};
+  index::IndexBuilder builder{repo, indexUpdater};
 
   Fixture() { db.migrate(); }
+
+  // A skill DocumentService refuses to create (no valid or a taken name),
+  // written to the vault and indexed the way VaultWatcher picks up an
+  // external edit.
+  void addExternal(const std::string& path, const std::string& description,
+                   const std::string& visibility = "public") {
+    repo.writeRawAtomic(path, "---\ntitle: Title\ntype: skill\ndescription: \"" + description +
+                                  "\"\nvisibility: " + visibility + "\n---\nSteps.\n");
+    REQUIRE(builder.reindexOneFile(path));
+  }
 
   void add(const std::string& path, const std::string& type, const std::string& description,
            const std::string& visibility = "public", const std::string& body = "Steps.\n",
@@ -199,9 +211,9 @@ TEST_CASE("SkillCatalog skips invalid skills with a reason", "[SkillCatalog]") {
   f.add("a/blank.md", "skill", "   ");
   f.add("a/long.md", "skill", std::string(1025, 'x'));
   f.add("a/max.md", "skill", std::string(1024, 'x'));
-  f.add("a/bad name.md", "skill", "fine");
+  f.addExternal("a/bad name.md", "fine");
   f.add("x/dup_name.md", "skill", "first");
-  f.add("y/dup-name.md", "skill", "second");
+  f.addExternal("y/dup-name.md", "second");
 
   const SkillListing listing = f.catalog.load(true);
   REQUIRE(names(listing) == std::vector<std::string>{"max"});
@@ -221,7 +233,7 @@ TEST_CASE("SkillCatalog: a name collision with a private document still blocks t
           "[SkillCatalog]") {
   Fixture f;
   f.add("x/shared.md", "skill", "public", "public");
-  f.add("y/shared.md", "skill", "private", "private");
+  f.addExternal("y/shared.md", "private", "private");
   const SkillListing listing = f.catalog.load(false);
   REQUIRE(listing.skills.empty());
   REQUIRE(listing.skipped.size() == 1);

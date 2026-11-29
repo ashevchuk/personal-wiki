@@ -31,6 +31,14 @@ class InvalidDocumentMoveError : public std::runtime_error {
       : std::runtime_error(reason) {}
 };
 
+// A create or update that would make a document a skill MCP clients are
+// never served: its file name gives no valid skill name, or another skill
+// document already has that name (then neither would be served).
+class SkillNameUnavailableError : public std::runtime_error {
+ public:
+  explicit SkillNameUnavailableError(const std::string& reason) : std::runtime_error(reason) {}
+};
+
 class NotATaskError : public std::runtime_error {
  public:
   explicit NotATaskError(const std::string& path)
@@ -147,6 +155,15 @@ class DocumentService {
   DocumentRecord writeAndIndex(const std::string& relativePath,
                                 const DocumentInput& input, FrontMatter fm,
                                 std::string_view existingRaw = {});
+
+  // Throws SkillNameUnavailableError when `relativePath` becoming a skill
+  // (`newType` is a skill type, `previousType` was not) would not be served.
+  void requireNewSkillServed(const std::string& relativePath, const std::string& newType,
+                             const std::string& previousType) const;
+
+  // The other skill document whose file name gives `name`, if any.
+  std::optional<std::string> skillNamedOtherThan(const std::string& name,
+                                                 const std::string& relativePath) const;
 
   // Throws InvalidDocumentMoveError when moving a skill would leave it or
   // another skill unserved: a file name that gives no valid skill name, or

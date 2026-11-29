@@ -1880,6 +1880,29 @@ def run_skill_move_checks(admin, anon, csrf, mcp_auth):
     check("web move to another folder keeps the name and reports nothing",
           status == 200 and "skillName" not in json.loads(raw), raw[:200])
 
+    status, _, raw = admin.post_json(
+        "/api/documents", {"path": "elsewhere/alpha.md", "title": "x", "type": "skill",
+                           "description": "dup", "body": "x\n"}, headers=csrf_hdr)
+    check("web create of a skill with a taken name -> 400 with the reason, nothing created",
+          status == 400 and b"already used by another skill" in raw
+          and admin.get("/api/documents/elsewhere/alpha.md")[0] == 404, f"{status} {raw[:200]!r}")
+    status, _, raw = admin.post_json(
+        "/api/documents", {"path": "elsewhere/no good.md", "title": "x", "type": "skill",
+                           "description": "bad", "body": "x\n"}, headers=csrf_hdr)
+    check("web create of a skill whose file name gives no valid name -> 400",
+          status == 400 and b"valid skill name" in raw, f"{status} {raw[:200]!r}")
+    admin.post_json("/api/documents", {"path": "elsewhere/alpha_note.md", "title": "x",
+                                       "body": "x\n"}, headers=csrf_hdr)
+    admin.post_json("/api/documents/move", {"oldPath": "elsewhere/alpha_note.md",
+                                            "newPath": "elsewhere/alpha.md"}, headers=csrf_hdr)
+    status, _, raw = admin.put_json(
+        "/api/documents/elsewhere/alpha.md",
+        {"title": "x", "type": "skill", "description": "dup", "body": "x\n"}, headers=csrf_hdr)
+    check("web update turning a note into a skill with a taken name -> 400, still a note",
+          status == 400 and b"already used by another skill" in raw
+          and json.loads(admin.get("/api/documents/elsewhere/alpha.md")[2]).get("type") != "skill"
+          and {"alpha"} <= skill_names(), f"{status} {raw[:200]!r}")
+
     admin.put_json("/api/admin/mcp-remote-config", {"skillWriteEnabled": True}, headers=csrf_hdr)
     _, _, raw = anon.post_json("/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
         "name": "move_document",
@@ -1892,6 +1915,14 @@ def run_skill_move_checks(admin, anon, csrf, mcp_auth):
         "arguments": {"path": "other/delta.md", "new_path": "other/alpha.md"}}}, headers=mcp_auth)
     result = json.loads(raw).get("result") or {}
     check("remote move_document onto another skill's name is refused",
+          result.get("isError") is True
+          and "already used by another skill" in result["content"][0]["text"], result)
+    _, _, raw = anon.post_json("/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+        "name": "create_document",
+        "arguments": {"path": "more/alpha.md", "type": "skill", "description": "dup"}}},
+        headers=mcp_auth)
+    result = json.loads(raw).get("result") or {}
+    check("remote create_document of a skill with a taken name is refused with the reason",
           result.get("isError") is True
           and "already used by another skill" in result["content"][0]["text"], result)
     admin.put_json("/api/admin/mcp-remote-config", {"skillWriteEnabled": False}, headers=csrf_hdr)

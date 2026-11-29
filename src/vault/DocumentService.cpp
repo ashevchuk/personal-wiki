@@ -114,6 +114,7 @@ DocumentRecord DocumentService::create(const std::string& relativePathIn,
   if (vault_.exists(relativePath)) {
     throw DocumentAlreadyExistsError(relativePath);
   }
+  requireNewSkillServed(relativePath, input.type, "");
 
   const std::string now = util::nowIso8601();
   FrontMatter fm;
@@ -141,6 +142,7 @@ DocumentRecord DocumentService::update(const std::string& relativePath,
 
   const std::string existingRaw = vault_.readRaw(relativePath);
   const ParsedDocument existing = parseFrontMatter(existingRaw);
+  requireNewSkillServed(relativePath, input.type, existing.frontMatter.type);
   const std::string now = util::nowIso8601();
 
   // Snapshot the PRE-edit state before it gets overwritten below — see
@@ -291,16 +293,39 @@ void DocumentService::requireSkillStaysServed(const std::string& oldPath,
         "the new file name does not give a valid skill name (a-z, 0-9 and '-', at most 64), "
         "so skill '" + change->from + "' would no longer be served");
   }
-  for (const auto& path : indexUpdater_.allIndexedPaths()) {
-    if (path == oldPath || skillNameForPath(path) != change->to) continue;
-    try {
-      if (!isSkillType(get(path).frontMatter.type)) continue;
-    } catch (const DocumentNotFoundError&) {
-      continue;
-    }
+  if (skillNamedOtherThan(change->to, oldPath)) {
     throw InvalidDocumentMoveError("skill name '" + change->to +
                                    "' is already used by another skill document; both would "
                                    "stop being served, so pick another file name");
+  }
+}
+
+std::optional<std::string> DocumentService::skillNamedOtherThan(
+    const std::string& name, const std::string& relativePath) const {
+  for (const auto& path : indexUpdater_.allIndexedPaths()) {
+    if (path == relativePath || skillNameForPath(path) != name) continue;
+    try {
+      if (isSkillType(get(path).frontMatter.type)) return path;
+    } catch (const DocumentNotFoundError&) {
+    }
+  }
+  return std::nullopt;
+}
+
+void DocumentService::requireNewSkillServed(const std::string& relativePath,
+                                            const std::string& newType,
+                                            const std::string& previousType) const {
+  if (!isSkillType(newType) || isSkillType(previousType)) return;
+  const auto name = skillNameForPath(relativePath);
+  if (!name) {
+    throw SkillNameUnavailableError(
+        "the file name does not give a valid skill name (a-z, 0-9 and '-', at most 64), so "
+        "this skill would never be served; rename the document first");
+  }
+  if (skillNamedOtherThan(*name, relativePath)) {
+    throw SkillNameUnavailableError("skill name '" + *name +
+                                    "' is already used by another skill document; both would "
+                                    "stop being served, so pick another file name");
   }
 }
 

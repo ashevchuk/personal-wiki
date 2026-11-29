@@ -160,6 +160,8 @@ void registerVersionRoutes(HttpAppFramework& app, IndexUpdater& indexUpdater,
           callback(HttpResponse::newHttpJsonResponse(body));
         } catch (const DocumentNotFoundError&) {
           callback(jsonError(k404NotFound, "document not found"));
+        } catch (const SkillNameUnavailableError& e) {
+          callback(jsonError(k400BadRequest, e.what()));
         } catch (const PathTraversalError&) {
           // Same reasoning as DocumentRoutes.cpp's PUT /api/documents
           // handler this proxies into via documentService.update() --

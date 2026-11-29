@@ -887,7 +887,8 @@ TEST_CASE("DocumentService::rename never leaves a skill unserved", "[DocumentSer
   create("skills/deploy_steps.md", "skill");
   create("skills/ship.md", "skill");
   create("notes/ship_it.md", "note");
-  create("skills/bad name.md", "skill");
+  // create() refuses an unservable skill; an external editor can still write one.
+  std::ofstream(env.vaultRoot() / "skills/bad name.md") << "---\ntype: skill\n---\nx\n";
 
   // Another skill already has the name.
   REQUIRE_THROWS_AS(svc.rename("skills/ship.md", "ops/deploy-steps.md"),
@@ -907,4 +908,47 @@ TEST_CASE("DocumentService::rename never leaves a skill unserved", "[DocumentSer
   // Non-skills are never checked.
   REQUIRE(svc.rename("notes/ship_it.md", "notes/deploy steps.md").path ==
           "notes/deploy steps.md");
+}
+
+TEST_CASE("DocumentService create/update never make a skill that is not served",
+          "[DocumentService]") {
+  TempEnv env;
+  index::Database db(env.dbPath());
+  db.migrate();
+  index::IndexUpdater indexUpdater(db);
+  index::SnapshotStore snapshots(db);
+  vault::VaultRepository repo(env.vaultRoot());
+  vault::DocumentService svc(repo, indexUpdater, snapshots);
+
+  const auto input = [](const std::string& type, const std::string& body) {
+    vault::DocumentInput in;
+    in.title = "t";
+    in.type = type;
+    in.body = body;
+    return in;
+  };
+  svc.create("skills/deploy_steps.md", input("skill", "x\n"));
+
+  REQUIRE_THROWS_AS(svc.create("ops/deploy-steps.md", input("Skill", "y\n")),
+                    vault::SkillNameUnavailableError);
+  REQUIRE_FALSE(fs::exists(env.vaultRoot() / "ops/deploy-steps.md"));
+  REQUIRE_THROWS_AS(svc.create("skills/two words.md", input("skill", "y\n")),
+                    vault::SkillNameUnavailableError);
+  REQUIRE_FALSE(fs::exists(env.vaultRoot() / "skills/two words.md"));
+
+  // A note may share the name; turning it into a skill may not.
+  svc.create("notes/deploy-steps.md", input("note", "z\n"));
+  REQUIRE_THROWS_AS(svc.update("notes/deploy-steps.md", input("skill", "z2\n")),
+                    vault::SkillNameUnavailableError);
+  REQUIRE(svc.get("notes/deploy-steps.md").frontMatter.type == "note");
+  REQUIRE(svc.get("notes/deploy-steps.md").body == "z\n");
+
+  // Editing an existing skill is never blocked, even one that is not served.
+  REQUIRE(svc.update("skills/deploy_steps.md", input("skill", "edited\n")).body == "edited\n");
+  std::ofstream(env.vaultRoot() / "skills/odd name.md") << "---\ntype: skill\n---\nold\n";
+  REQUIRE(svc.get("skills/odd name.md").frontMatter.type == "skill");
+  REQUIRE(svc.update("skills/odd name.md", input("skill", "fixed\n")).body == "fixed\n");
+
+  // A free, valid name works.
+  REQUIRE(svc.create("skills/ship.md", input("skill", "s\n")).path == "skills/ship.md");
 }

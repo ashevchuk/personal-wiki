@@ -23,9 +23,10 @@ binaries — check a running/built copy with `wiki-server --version` or
 - `[[wiki-links]]` and links inside fenced code blocks and inline code are
   no longer rewritten by a move, rendered as links or counted as
   backlinks, and served skills keep links inside code as written.
-- Moving a skill document to a file name another skill already uses, or
-  one that gives no valid skill name, silently stopped serving the
-  skill(s); such a move is now refused. A move that changes a skill's
+- Creating a skill, changing a document's type to `skill`, or moving a
+  skill to a file name another skill already uses, or one that gives no
+  valid skill name, silently stopped serving the skill(s); these are now
+  refused with the reason (web UI, API and MCP). A move that changes a skill's
   name reports it (`move_document` result, web UI notice).
 
 ### Added

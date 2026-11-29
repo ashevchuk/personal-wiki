@@ -303,6 +303,8 @@ void registerDocumentRoutes(HttpAppFramework& app, VaultRepository& vault,
           callback(jsonError(k400BadRequest, "invalid path"));
         } catch (const DocumentAlreadyExistsError&) {
           callback(jsonError(k409Conflict, "a document already exists at that path"));
+        } catch (const SkillNameUnavailableError& e) {
+          callback(jsonError(k400BadRequest, e.what()));
         } catch (const std::filesystem::filesystem_error&) {
           // A syntactically-fine path PathGuard let through (it only
           // checks traversal/absoluteness/symlinks/NUL, not per-segment
@@ -438,6 +440,8 @@ void registerDocumentRoutes(HttpAppFramework& app, VaultRepository& vault,
           callback(jsonError(k400BadRequest, "invalid path"));
         } catch (const DocumentNotFoundError&) {
           callback(jsonError(k404NotFound, "document not found"));
+        } catch (const SkillNameUnavailableError& e) {
+          callback(jsonError(k400BadRequest, e.what()));
         } catch (const std::filesystem::filesystem_error&) {
           // See the POST /api/documents handler above for why this can't
           // fall through to the generic catch below (path-disclosure risk).
