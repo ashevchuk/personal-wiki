@@ -8,6 +8,8 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-11-29
+
 ### Fixed
 
 - `tools/wiki-install.sh` created the admin account from the directory it
