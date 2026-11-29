@@ -9,40 +9,43 @@ The remote (HTTP) transport offers the same tools over the network (see
 "Remote (HTTP) transport" below). Its settings are independent of the
 stdio ones.
 
-## Connecting from Claude Desktop
+## Connecting a local client
 
-Add this to `claude_desktop_config.json` (macOS:
-`~/Library/Application Support/Claude/`, Linux: `~/.config/Claude/`):
+stdio runs `wiki-mcp` as your own user, on the machine that holds the
+vault, and needs write access to the vault's index database. That fits a
+wiki you built and run under your account. For a systemd install under
+`/opt/wiki` (owned by the `wiki` user), or a wiki on another machine such
+as a Raspberry Pi, use the [remote transport](#remote-http-transport)
+instead.
+
+`wiki-mcp` reads `config.toml` from its working directory (falling back to
+`config.example.toml`) and has no option for another path, so start it
+through a shell that changes into the wiki directory first.
+
+**Claude Code:**
+
+```sh
+claude mcp add personal-wiki -- sh -c 'cd /path/to/wiki && exec build/wiki-mcp'
+```
+
+**Claude Desktop:** add this to `claude_desktop_config.json` (macOS:
+`~/Library/Application Support/Claude/`, Windows: `%APPDATA%\Claude\`)
+and restart Claude Desktop:
 
 ```json
 {
   "mcpServers": {
     "personal-wiki": {
-      "command": "/opt/wiki/bin/wiki-mcp",
-      "args": [],
-      "cwd": "/opt/wiki"
+      "command": "sh",
+      "args": ["-c", "cd /path/to/wiki && exec build/wiki-mcp"]
     }
   }
 }
 ```
 
-`cwd` must point at the directory holding `config.toml`, the same one
-`wiki-server` uses: `wiki-mcp` reads `config.toml` from its working
-directory (falling back to `config.example.toml`) and has no option for
-another path.
-
-Claude Code has no `cwd` setting, so start it through a shell:
-
-```sh
-claude mcp add personal-wiki -- sh -c 'cd /opt/wiki && exec bin/wiki-mcp'
-```
-
-If you're running the whole app in Docker instead of natively (see
-[`docs/docker.md`](docker.md)), the `command` above won't work as-is —
-there's no `wiki-mcp` binary sitting on the host filesystem to point at.
-Use `docker exec -i <container> wiki-mcp` as the `command` instead; see
-[`docs/docker.md`](docker.md)'s "`wiki-mcp` from a container" section
-for the full config shape.
+**Docker:** `wiki-mcp` is inside the container. Use
+`docker compose -f /path/to/wiki/docker-compose.yml exec -T wiki wiki-mcp`
+as the command (see [`docker.md`](docker.md#wiki-mcp-from-a-container)).
 
 **Important:** unlike `wiki-server`, `wiki-mcp` does **not** rescan the
 vault on start; it uses the existing index. Make sure `wiki-server` has run at least once (it
@@ -102,7 +105,8 @@ arguments; they never make the server fail the request.
 
 ## Write tools (off by default)
 
-Set `write_access = true` under `[mcp]` in `config.toml` to expose four
+Set `write_access = true` under `[mcp]` in `config.toml`, then restart the
+MCP client (it starts a new `wiki-mcp`), to expose four
 more tools:
 
 - **create_document**(path, title?, body?, type?, visibility?, tags?, due?,
@@ -169,7 +173,7 @@ document (`vault::rejectSkillType`, `src/vault/SkillDocuments.h`).
 When `write_access` is `false` (the default), the four write tools are
 absent from `tools/list`.
 
-**Every call through any of these tools is recorded in the
+**Every call through any of these write tools (reads are not) is recorded in the
 `mcp_audit_log` SQLite table, whether it succeeds or fails**, including
 one rejected for wrong-type arguments (detail `invalid arguments`). Read
 it on the Account page or via `GET /api/admin/mcp-audit-log` (admin
@@ -222,7 +226,9 @@ On the 2026-07-28 path both transports serve the MCP skills extension
 (`io.modelcontextprotocol/skills`, SEP-2640): `server/discover` declares
 `resources` and the extension, and documents with front-matter
 `type: skill` become Agent Skills that a client such as Claude Code can
-load on demand. The 2025-03-26 path does not serve them.
+load on demand. The 2025-03-26 path does not serve them. Claude Code
+2.1.331 and later uses 2026-07-28; the claude.ai connector uses
+2025-03-26 and does not see skills.
 
 A document is served as a skill when:
 
@@ -329,26 +335,24 @@ bearer token travels in a header on every request.
 
 ### Connecting a client
 
-Claude Code/Desktop's `mcpServers` config supports an HTTP transport with
-a static header, in the same config file as the stdio example above:
+Create a token on the Account page (Remote MCP → Tokens), then:
 
-```json
-{
-  "mcpServers": {
-    "personal-wiki-remote": {
-      "type": "http",
-      "url": "https://wiki.example.com/mcp",
-      "headers": {
-        "Authorization": "Bearer <token created for this client on the Account page>"
-      }
-    }
-  }
-}
+**Claude Code:**
+
+```sh
+claude mcp add --transport http personal-wiki-remote https://wiki.example.com/mcp \
+  --header "Authorization: Bearer <token>"
 ```
 
+**claude.ai:** Plugins → Add → custom connector. Enter a name and
+`https://wiki.example.com/mcp`, then Continue. Under Authentication choose
+**No sign-in**; under Request headers add `authorization` with the value
+`Bearer <token>` (scheme included). The connector uses MCP 2025-03-26, so
+it does not see [skills](#skills).
+
 Use a separate token per client, so one can be revoked without touching
-the others. The token is stored in this file as plain text: keep the file
-out of version control and readable only by its user.
+the others. A token pasted into a config file is stored there as plain
+text: keep such files out of version control.
 
 **Every write through the remote tools is recorded in the same
 `mcp_audit_log` table the local stdio write tools use** (see "Write

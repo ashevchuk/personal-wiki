@@ -106,7 +106,7 @@ cmake -S . -B build -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE=vcpkg/scripts/buildsystems/vcpkg.cmake \
   -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j"$(nproc)"
-ctest --test-dir build --output-on-failure
+ctest --test-dir build -LE stress --output-on-failure
 
 cp config.example.toml config.toml
 ./build/wiki-server --create-admin   # asks for a username and a password (12+ characters)
@@ -127,21 +127,27 @@ docker compose up -d
 docker compose exec wiki wiki-server --create-admin
 ```
 
+The compose file publishes port 8080 on all interfaces. Read the warning
+in [`docker.md`](docs/docker.md#quick-start) before using it on a network
+you don't trust. The first `up` builds the image from source, which takes
+a while.
+
 Without building anything: `tools/wiki-install.sh` installs a release
 binary on the device. See
 [Path C](docs/sbc-deployment.md#path-c--download-a-prebuilt-release-binary).
 
 ## Connecting Claude (MCP)
 
-`claude_desktop_config.json`:
+Setup for Claude Code, Claude Desktop, claude.ai and Docker, and which
+transport fits which install: [`docs/mcp.md`](docs/mcp.md). For a local
+build, Claude Desktop's `claude_desktop_config.json`:
 
 ```json
 {
   "mcpServers": {
     "personal-wiki": {
-      "command": "/path/to/wiki/build/wiki-mcp",
-      "args": [],
-      "cwd": "/path/to/wiki"
+      "command": "sh",
+      "args": ["-c", "cd /path/to/wiki && exec build/wiki-mcp"]
     }
   }
 }

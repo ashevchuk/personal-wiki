@@ -45,7 +45,8 @@ recur: monthly
 | **overdue** | no `done`, and `due` is in the past | the earliest occurrence not yet closed is in the past |
 | **done** | `done` is set | the series has ended (`count`/`until`) and every occurrence is closed |
 
-"Today" is the server's local date. A task becomes overdue the day after its
+"Today" is the server's local date (UTC in Docker unless the host's time
+zone is mounted, see [`docker.md`](docker.md#time-zone)). A task becomes overdue the day after its
 date, not at its time: a task due today at 10:00 is still open at 15:00.
 
 ### What `done` means

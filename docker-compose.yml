@@ -22,7 +22,8 @@
 # default first-user uid on most Linux distros, so a freshly `mkdir -p`'d
 # vault_data usually just works. If your host user is a different uid,
 # `chown -R 1000:1000 vault_data` once before the first start, or add
-# `user: "$(id -u):$(id -g)"` here and rebuild.
+# `user: "<uid>:<gid>"` (the output of `id -u` and `id -g`; compose does not
+# run shell commands) here and run `docker compose up -d` again.
 services:
   wiki:
     build: .

@@ -12,7 +12,8 @@ code is built, just what you'll notice as someone using or running it.
   the vault directory is the only thing that actually matters.
 - **Deleting a document doesn't really delete it.** It moves the
   document (and its attachments) into a `.trash/` folder inside the
-  vault, at the same relative path. Nothing is destroyed outright.
+  vault, at the same relative path. The Trash list on the Account page
+  can restore it or delete it permanently.
 - **Anything whose name starts with a dot is not a document.** A path
   with a dot-prefixed file or folder name (`.trash/`, `.git/`, the index
   database, ...) can't be read, written, moved or attached to through
@@ -91,7 +92,7 @@ code is built, just what you'll notice as someone using or running it.
   copies it on disk and has no such limit.
 - **Every edit is saved as a version**, and any version can be restored
   — restoring itself creates a new version too, so it's never a one-way
-  trip. See `/history/{path}` in the web UI.
+  trip. Open **History** on a document's page.
 
 ## MCP (connecting Claude or another client)
 

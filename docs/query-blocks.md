@@ -37,7 +37,7 @@ Save the document, view it, and the block becomes a real table: Title / Tags
 | `links` | `true` — external `[label](https://...)` links embedded in a document, not documents | `links: true` |
 | `tasks` | `open`, `overdue`, `done`, or `all` — `type: task` documents with their date and status (`open` includes overdue) | `tasks: overdue` |
 | `header` | `false` — hide the table's header row (default: `true`). Presentation only | `header: false` |
-| `columns` | Which columns to show and in what order, from `title`, `tags`, `updated`, `due`, `status` (default: `title, tags, updated`; for `tasks:`, `title, due, status, tags`). Presentation only | `columns: title, updated` |
+| `columns` | Which columns to show and in what order, from `title`, `tags`, `updated`, `due`, `status` (default: `title, tags, updated`; for `tasks:`, `title, due, status, tags`; `due` and `status` are empty outside `tasks:`). Presentation only | `columns: title, updated` |
 
 Combine as many as you want — each line is a separate filter, all ANDed
 together. Unrecognized keys, a key repeated on two lines, or a value outside
@@ -135,8 +135,8 @@ folder: projects/earth-meter/
 `links:` finds external `[label](https://...)` links embedded anywhere in
 a document's body — one row per link, not per document. This is the
 third way to keep bookmarks in this app, alongside a dedicated
-`type: bookmark` document per link (see the sidebar's "+ Bookmark"
-quick-add) and a plain hand-written list article. You can write a normal
+`type: bookmark` document per link (the sidebar's **New bookmark**
+button) and a plain hand-written list article. You can write a normal
 document (say, "C++ Tutorials") with a short description next to each
 link, and `links: true` will still surface every one of them vault-wide
 from inside that one article. `![alt](url)` image syntax is never
@@ -201,8 +201,9 @@ order: asc
 
 ## What it can't do (on purpose)
 
-- **No raw SQL, no filters beyond the table above.** Values are only ever
-  bound parameters.
+- **No raw SQL, no filters beyond the table above.** Values from a block
+  reach the database only as data, never as query text, so a block can
+  filter documents but not read or change anything else.
 - **Visibility still applies.** A private document never shows up in a query
   block's results for a visitor who isn't logged in — same fail-safe-private
   rule as everything else in this app, regardless of what the block asks for.

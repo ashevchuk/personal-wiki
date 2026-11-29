@@ -49,9 +49,9 @@ flowchart LR
   backlinks and embeddings all live in `index.db` and can be rebuilt from the
   vault at any time (`wiki-server --reindex`, or simply a restart). The same
   file also holds data the vault does not (admin account, sessions, remote
-  MCP tokens, audit log, agent chats, document version history), which is
-  why a corrupt db is rebuilt with those rows copied across rather than
-  simply deleted.
+  MCP tokens, audit log, agent chats, document version history), so a
+  corrupt db is quarantined and rebuilt with what can be salvaged (all of
+  that except version history) rather than simply deleted.
 - **One admin, no roles.** Anonymous visitors see public documents only; the
   admin sees and edits everything.
 - **The wiki is an MCP server**, not an MCP client. LLM clients connect to it.
@@ -179,8 +179,10 @@ as `.sql` files, so nothing depends on a runtime resource path.
 The document/search tables and the embedding vectors are derived from the
 vault and rebuilt by a rescan. The rest (credentials, sessions, MCP config
 and tokens, audit log, snapshots, chats, the vector-search toggle) exists
-only in the database; `Database::ensureUsable()` salvages the admin account
-and MCP config if it has to quarantine a corrupt file.
+only in the database. When `Database::ensureUsable()` quarantines a corrupt
+file it salvages the admin account, sessions, MCP config, tokens and
+allowlist, the audit log, chats and the vector-search toggle; snapshots
+are lost.
 
 ### Filesystem access is centralized
 
@@ -433,8 +435,8 @@ being available.
 ## Build & Deployment
 
 Dependencies come from vcpkg in manifest mode with a pinned baseline. Our
-own code and light dependencies link statically; on a normal build libc,
-libstdc++ and OpenSSL stay dynamic. The cross-compiled ARM build is fully
+own code and its dependencies, OpenSSL included, link statically; on a
+normal build only libc, libm, libstdc++ and libgcc_s stay dynamic. The cross-compiled ARM build is fully
 static (musl, via zig), see
 [`sbc-deployment.md`](sbc-deployment.md#path-b--cross-compile-from-an-x86_64-dev-machine).
 

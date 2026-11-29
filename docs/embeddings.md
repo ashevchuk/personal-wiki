@@ -17,8 +17,11 @@ There are two ways to generate those embeddings:
   embedding on small CPUs (see "Performance" below).
 
 Both are build-time-optional and independent of each other. A running
-binary is then configured at runtime to use zero, one, or in principle
-either.
+server uses one provider, chosen in `config.toml`.
+
+For local embeddings, a small model works well on SBC-class hardware:
+a GGUF build of `bge-small-en-v1.5` (available on Hugging Face), with
+`query_prefix` set to the value given in `config.example.toml`.
 
 ## Build-time options
 

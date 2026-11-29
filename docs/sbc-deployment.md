@@ -54,8 +54,13 @@ example and a `wiki` system user), installs and starts the systemd unit
 and runs `--create-admin`. Options: `--version=vX.Y.Z` (default: latest),
 `--install-root=DIR`, `--yes` (no overwrite prompt), `--skip-admin`.
 
-The server then listens on `127.0.0.1:8080` only. To open it from another
-machine, see [Public access and TLS](#public-access-and-tls).
+The script covers [Install](#install), [First-time setup](#first-time-setup)
+and [systemd](#systemd); continue with
+[Public access and TLS](#public-access-and-tls) and [Backup](#backup). The
+server listens on `127.0.0.1:8080` only until you change that.
+
+To update later, run the script again with `--skip-admin`. It replaces
+`bin/` and `static/` and keeps `config.toml`, the vault and the account.
 
 **From a dev machine over SSH:**
 
@@ -159,10 +164,16 @@ Paths A and B only; Docker has its own layout.
 sudo cmake --install build --prefix /opt/wiki       # build-arm for a cross build
 ```
 
-This installs `bin/wiki-server`, `bin/wiki-mcp`, `static/`,
-`config.example.toml` and `share/wiki/systemd/`. It does not create
-`config.toml`. For a cross build, install into a local staging prefix and
-copy the whole tree to the device.
+This installs `bin/wiki-server`, `bin/wiki-mcp`, `bin/wiki-backup.sh`,
+`static/`, `config.example.toml` and `share/wiki/systemd/`. It does not
+create `config.toml`. For a cross build, install into a local staging
+prefix and copy the tree to the device:
+
+```sh
+cmake --install build-arm --prefix ./stage
+tar -C stage -czf wiki.tar.gz . && scp wiki.tar.gz user@device:
+ssh user@device 'sudo mkdir -p /opt/wiki && sudo tar -xzf wiki.tar.gz -C /opt/wiki'
+```
 
 ## First-time setup
 
@@ -190,7 +201,7 @@ path = "./vault_data"       # relative to WorkingDirectory= of the unit
 scope = "admin"             # "admin": public+private; "public": public only
 ```
 
-Restart the service after changing `base_path` or `theme`.
+Restart the service after any change to `config.toml`.
 
 Create the admin account:
 
@@ -198,8 +209,9 @@ Create the admin account:
 sudo -u wiki ./bin/wiki-server --create-admin
 ```
 
-It asks for a username and password without echo. Running it again
-replaces both; this is also the only way to recover a lost password.
+It asks for a username and password without echo. Running it again, also
+while the service runs, replaces both; this is the only way to recover a
+lost password.
 
 After the service starts (next section), the wiki answers on
 `http://127.0.0.1:8080` on the device itself. To open it from another
@@ -229,9 +241,21 @@ for an API key named by `[embeddings].api_key_env` or `[llm].api_key_env`
 
 ## Public access and TLS
 
-By default `wiki-server` speaks plain HTTP on loopback. For access from
-outside the local network, either put a reverse proxy in front of it or
-let it terminate TLS itself. Never expose the plain HTTP port directly.
+By default `wiki-server` speaks plain HTTP on `127.0.0.1:8080`, reachable
+only from the device itself. Ways to open it from elsewhere:
+
+- **One-off, from your computer:** an SSH tunnel, then
+  `http://127.0.0.1:8080` in your browser:
+  ```sh
+  ssh -L 8080:127.0.0.1:8080 user@device
+  ```
+- **Home network you trust:** set `listen_addr = "0.0.0.0"` and open
+  `http://device:8080`. Passwords and session cookies then cross the
+  network unencrypted, and a client can fake its IP address in the
+  `X-Real-IP` header, which defeats the login rate limit and the remote MCP
+  IP allowlist. Never forward this port from the internet.
+- **From the internet:** a [reverse proxy](#reverse-proxy) with TLS, or
+  [standalone TLS](#standalone-tls-no-reverse-proxy).
 
 ### Standalone TLS (no reverse proxy)
 
@@ -245,14 +269,20 @@ cert_file = "/etc/letsencrypt/live/example.com/fullchain.pem"
 key_file = "/etc/letsencrypt/live/example.com/privkey.pem"
 ```
 
+The wiki then answers on `https://example.com:8080` (`[server].port`).
+The service runs as `wiki` without capabilities, so it can't bind ports
+below 1024 such as 443; use a port above 1024, or a reverse proxy for 443.
 Certificate renewals are picked up without a restart. The app sends
 `Strict-Transport-Security` itself.
 
-`/etc/letsencrypt/{live,archive}` is root-only by default. Grant the
-service user read access once; the ACL survives renewals:
+Get a certificate with certbot, for example
+`sudo certbot certonly --standalone -d example.com` (port 80 must be
+reachable from the internet while it runs). `/etc/letsencrypt/{live,archive}`
+is root-only by default; grant the service user read access once, the ACL
+survives renewals:
 
 ```sh
-setfacl -R -m u:wiki:rx /etc/letsencrypt/live /etc/letsencrypt/archive
+sudo setfacl -R -m u:wiki:rx /etc/letsencrypt/live /etc/letsencrypt/archive
 ```
 
 In this mode the client IP is the TCP peer, and `X-Real-IP` /
@@ -318,8 +348,8 @@ bearer token (protocol: [`mcp.md`](mcp.md)). Enabling it, write access,
 tokens and the IP allowlist are managed on the Account page, without a
 restart.
 
-- **TLS is required.** The token travels in the `Authorization` header of
-  every request.
+- **Use TLS on any network.** The token travels in the `Authorization`
+  header of every request. The server does not enforce this.
 - **The IP allowlist relies on the proxy headers above.** With a different
   proxy chain, make sure the last `X-Forwarded-For` entry and `X-Real-IP`
   are set by your own proxy. The token remains the actual access check;
@@ -341,11 +371,14 @@ include it when it lives inside the vault.
 
 Both copy the db while the server may be writing to it. If a restored db
 fails SQLite's integrity check, the server quarantines and rebuilds it on
-startup, keeping whatever rows are still readable; version history is lost
-in that case. Stop `wiki.service` first for a guaranteed consistent copy.
+startup. It keeps the admin account, sessions, remote MCP settings and
+tokens, the audit log, agent chats and the semantic search toggle where
+they are still readable; document version history is lost. Stop
+`wiki.service` first for a guaranteed consistent copy.
 
 **Restore:** stop the service, replace the vault directory with the one
-from the archive, give it to the service user, start the service.
+from the archive, then `sudo chown -R wiki:wiki /opt/wiki/vault_data`
+(Docker: `1000:1000`) and start the service.
 
 **From the web UI:** Account page → "Download backup" streams a `.tar.gz`
 of the vault, excluding `.uploads-tmp/` and `.mcp-uploads/`. It works only
@@ -353,11 +386,22 @@ while the server is running.
 
 **Scheduled, with a systemd timer** (opt-in):
 
+`tools/wiki-ops.sh systemd install --with-backup-timer` does all of this.
+By hand:
+
 ```sh
 sudo cp /opt/wiki/share/wiki/systemd/wiki-backup.{service,timer} /etc/systemd/system/
 sudo mkdir -p /etc/opt/wiki
 sudo cp /opt/wiki/share/wiki/systemd/wiki-backup.env.example /etc/opt/wiki/wiki-backup.env
-sudo "$EDITOR" /etc/opt/wiki/wiki-backup.env   # set BACKUP_DIR
+sudo "$EDITOR" /etc/opt/wiki/wiki-backup.env   # set BACKUP_DIR, e.g. /media/usb/wiki-backups
+
+# The unit can write only where a drop-in allows it:
+sudo mkdir -p /media/usb/wiki-backups
+sudo chown wiki:wiki /media/usb/wiki-backups
+sudo mkdir -p /etc/systemd/system/wiki-backup.service.d
+printf '[Service]\nReadWritePaths=/media/usb/wiki-backups\n' \
+  | sudo tee /etc/systemd/system/wiki-backup.service.d/paths.conf
+
 sudo systemctl daemon-reload
 sudo systemctl enable --now wiki-backup.timer
 ```
@@ -367,16 +411,19 @@ server, and keeps the newest `RETENTION_COUNT` archives (default 14). The
 timer runs daily and catches up on a missed run (`Persistent=true`).
 
 Point `BACKUP_DIR` at a different disk than the vault (USB drive, network
-share). A location outside the paths the unit's hardening allows needs a
-`ReadWritePaths=` drop-in in `/etc/systemd/system/wiki-backup.service.d/`.
+share). The unit runs with `ProtectSystem=strict`, so without the
+`ReadWritePaths=` drop-in every backup fails with `Read-only file system`.
+If `VAULT_PATH` is under `/home`, add `ProtectHome=read-only` to the same
+drop-in.
 
 Check: `systemctl list-timers wiki-backup.timer`,
 `journalctl -u wiki-backup.service`.
 
 ## Update
 
-`tools/wiki-ops.sh update --target=HOST` does all of this. By hand, for a
-native build:
+A release install (Path C) is updated by running `wiki-install.sh` again
+with `--skip-admin`. For builds from source, `tools/wiki-ops.sh update
+--target=HOST` does all of this. By hand, for a native build:
 
 ```sh
 cd wiki && git pull
@@ -475,6 +522,6 @@ diff /tmp/local.md5 /tmp/remote.md5 && echo "identical" || echo "MISMATCH"
 - **Cross link crashes with `code=139`:** the toolchain file must keep
   `set(CMAKE_LINK_DEPENDS_USE_LINKER OFF)`, as in
   `cross/arm-musl/toolchain.cmake`.
-- **Locked out of the admin account:** stop the service, run
-  `sudo -u wiki ./bin/wiki-server --create-admin`, start the service. Do
-  not run it against a running service.
+- **Locked out of the admin account:** in `/opt/wiki`, run
+  `sudo -u wiki ./bin/wiki-server --create-admin`. It works while the
+  service runs.

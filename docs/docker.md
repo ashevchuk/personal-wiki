@@ -52,8 +52,9 @@ The container runs as a fixed, non-root `uid:gid 1000:1000`, which
 matches the default first-user id on most Linux distros — so a freshly
 `mkdir -p vault_data`'d host directory usually just works as a bind mount
 with no extra step. If your host user has a different uid, either run
-`chown -R 1000:1000 vault_data` once, or add `user: "1000:1000"` (or your
-own `$(id -u):$(id -g)`) to `docker-compose.yml` and rebuild.
+`chown -R 1000:1000 vault_data` once, or add `user: "<uid>:<gid>"` with
+the numbers from `id -u` and `id -g` (compose does not run shell commands)
+to `docker-compose.yml` and run `docker compose up -d` again.
 
 ## Configuration
 
@@ -65,8 +66,15 @@ points at `/data/vault` (the volume) instead of the relative
 the example defaults.
 
 To change a setting (log level, MCP scope, embeddings provider, Draft
-agent, etc.), edit `docker/config.docker.toml` and rebuild the image;
-config keys are not read from the environment. API keys are the
+agent, etc.), edit `docker/config.docker.toml` and rebuild the image, or
+mount your own copy over the baked-in one and restart the container:
+
+```yaml
+    volumes:
+      - ./my-config.toml:/opt/wiki/config.toml:ro
+```
+
+Config keys are not read from the environment. API keys are the
 exception: the variables named by `[embeddings].api_key_env` and
 `[llm].api_key_env` are read at runtime. Pass those when
 starting the container (`docker run -e WIKI_EMBEDDINGS_API_KEY=... -e
@@ -96,7 +104,7 @@ command can produce a different image later. Pin a tag for a reproducible
 build:
 
 ```sh
-docker build -f Dockerfile.release --build-arg WIKI_VERSION=v0.3.3 -t personal-wiki:0.3.3 .
+docker build -f Dockerfile.release --build-arg WIKI_VERSION=vX.Y.Z -t personal-wiki:X.Y.Z .
 ```
 
 Cross-arch works the same way as the main `Dockerfile`, via buildx:
@@ -119,30 +127,45 @@ this), same runtime image shape, same `docker/config.docker.toml`.
 ## `wiki-mcp` from a container
 
 The image also ships `wiki-mcp` (in `/opt/wiki/bin/`), even though the
-container's own `ENTRYPOINT` runs `wiki-server`. An MCP client that can
-spawn an arbitrary command can point straight at `docker exec`:
+container's own `ENTRYPOINT` runs `wiki-server`. An MCP client can start
+it in the running compose service; `-f` makes the command work from any
+directory and `-T` turns off the pseudo-terminal, which would corrupt the
+JSON-RPC stream:
 
 ```json
 {
   "mcpServers": {
     "personal-wiki": {
       "command": "docker",
-      "args": ["exec", "-i", "wiki", "wiki-mcp"]
+      "args": ["compose", "-f", "/path/to/wiki/docker-compose.yml",
+               "exec", "-T", "wiki", "wiki-mcp"]
     }
   }
 }
 ```
+
+With plain `docker run --name wiki`, use `["exec", "-i", "wiki", "wiki-mcp"]`.
 
 The remote (HTTP) MCP transport ([`docs/mcp.md`](mcp.md)) needs nothing
 Docker-specific: it is a route on the published port.
 
 ## Backup
 
-`docker compose exec wiki wiki-server --reindex` and the Account page's
-backup button work as in a native install (see
+The Account page's backup button works as in a native install (see
 [Backup](sbc-deployment.md#backup)). `./vault_data` is a plain host
 directory, so any host backup tool works. On a host with systemd, the
-backup timer can archive it too:
+backup timer can archive it too: run
 `tools/wiki-ops.sh systemd install --variant=container --with-backup-timer`,
-then set `VAULT_PATH` in `/etc/opt/wiki/wiki-backup.env` to the
-bind-mounted directory if it isn't `<install root>/vault_data`.
+set `VAULT_PATH` (the bind-mounted directory) and `BACKUP_DIR` in
+`/etc/opt/wiki/wiki-backup.env`, then run the same command again so the
+unit is allowed to read the vault and write the backups.
+
+## Time zone
+
+The image has no time zone data, so the server's "today" (task due and
+overdue dates) is UTC. To use the host's zone, mount its `/etc/localtime`:
+
+```yaml
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+```
