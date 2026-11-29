@@ -68,7 +68,7 @@ std::string assetsDirOf(std::string_view documentPath) {
 }
 
 // The document's own assets folder as every link form the app writes or
-// keeps up to date on rename (DocumentService::rewriteAssetHrefs).
+// keeps up to date on rename (DocumentService::rename).
 struct OwnAssetPrefixes {
   std::string sameFolder;    // "foo.assets/"
   std::string vaultPath;     // "notes/foo.assets/"

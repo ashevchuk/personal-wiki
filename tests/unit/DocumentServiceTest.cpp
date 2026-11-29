@@ -834,3 +834,36 @@ TEST_CASE("DocumentService::rename rewrites every link form exactly once and not
           "![self](bar.assets/a.png) ![abs](assets/archive/notes/bar.assets/a.png)\n");
   REQUIRE(svc.get("notes/linker.md").body.find("![z](foo.assets/c.png)") != std::string::npos);
 }
+
+TEST_CASE("rewritesForModelFacingMove sees every link form a skill can use",
+          "[DocumentService][SkillDocuments]") {
+  TempEnv env;
+  index::Database db(env.dbPath());
+  db.migrate();
+  index::IndexUpdater indexUpdater(db);
+  index::SnapshotStore snapshots(db);
+  vault::VaultRepository repo(env.vaultRoot());
+  vault::DocumentService svc(repo, indexUpdater, snapshots);
+
+  const auto create = [&](const std::string& path, const std::string& type,
+                          const std::string& body) {
+    vault::DocumentInput input;
+    input.title = path;
+    input.type = type;
+    input.body = body;
+    svc.create(path, input);
+  };
+  create("notes/by-route.md", "note", "x\n");
+  create("notes/by-asset.md", "note", "x\n");
+  create("notes/in-code.md", "note", "x\n");
+  create("skills/a.md", "skill",
+         "[r](d/notes/by-route) ![i](assets/notes/by-asset.assets/i.png)\n"
+         "```\n[[notes/in-code]]\n```\n");
+
+  REQUIRE_THROWS_AS(vault::rewritesForModelFacingMove(svc, "notes/by-route.md", "x/r.md"),
+                    vault::SkillDocumentReadOnlyError);
+  REQUIRE_THROWS_AS(vault::rewritesForModelFacingMove(svc, "notes/by-asset.md", "x/a.md"),
+                    vault::SkillDocumentReadOnlyError);
+  // A mention inside code is not a link, so the move does not touch the skill.
+  REQUIRE(vault::rewritesForModelFacingMove(svc, "notes/in-code.md", "x/c.md").empty());
+}
