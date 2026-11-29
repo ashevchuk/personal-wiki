@@ -8,6 +8,13 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+### Changed
+
+- "Allow creating and editing skills" (Account page, Remote MCP section)
+  now applies to the local `wiki-mcp` as well as to remote MCP, each when
+  its own write access is on; a running `wiki-mcp` follows the switch
+  without a restart. `POST /mcp/agent` never writes skills.
+
 ## [0.18.0] - 2026-11-29
 
 ### Added

@@ -313,8 +313,9 @@ window.WikiPages = window.WikiPages || {};
       "Allow create/update through remote MCP (independent of the local " +
       "stdio server's own write-access setting)</label></p>" +
       '<p><label class="checkbox-label"><input type="checkbox" id="mcp-remote-skill-write"> ' +
-      "Allow creating and editing skills through remote MCP (needs the option " +
-      "above). Skills are instructions MCP clients load into later sessions: " +
+      "Allow creating and editing skills through MCP: remote MCP (needs the " +
+      "option above) and the local wiki-mcp (needs write_access in its " +
+      "config.toml). Skills are instructions MCP clients load into later sessions: " +
       "with this on, text a model has read (a web page, an attachment) can end " +
       "up steering every future session.</label></p>" +
       "<h3>Tokens</h3>" +

@@ -117,6 +117,10 @@ inline constexpr const char* kMoveDocumentDescription =
     "history are kept. Fails if a document exists at new_path.";
 inline constexpr const char* kMoveDocumentSkillRefusal =
     " Also fails for a skill document and for a document a skill links to.";
+// For a tool list built once while the switch can change later (stdio).
+inline constexpr const char* kMoveDocumentSkillRefusalUnlessAllowed =
+    " Also fails for a skill document and for a document a skill links to, unless the "
+    "admin allows skill writes.";
 inline constexpr const char* kDescriptionParamDescription =
     "One-line summary in front matter (omit to keep current). A document with type "
     "\"skill\" is offered to MCP clients as a skill only when it has one.";

@@ -782,8 +782,9 @@ std::vector<std::string> stringItems(const json& value) {
 // as a generic error the caller sees but the admin never does.
 tool_handler makeCreateDocumentHandler(vault::DocumentService& documents,
                                                index::McpAuditLog& auditLog,
-                                               LazyEmbeddingProvider& lazyProvider) {
-  return [&documents, &auditLog, &lazyProvider](const json& params) -> json {
+                                               LazyEmbeddingProvider& lazyProvider,
+                                               const index::McpSkillWriteSetting& skillWrites) {
+  return [&documents, &auditLog, &lazyProvider, &skillWrites](const json& params) -> json {
     if (!params.contains("path") || !params["path"].is_string() ||
         params["path"].get<std::string>().empty()) {
       throw mcp_exception(error_code::invalid_params, "missing 'path'");
@@ -814,7 +815,7 @@ tool_handler makeCreateDocumentHandler(vault::DocumentService& documents,
     if (params.contains("tags")) input.tags = stringItems(params["tags"]);
 
     try {
-      vault::rejectSkillType(input.type);
+      if (!skillWrites.enabled()) vault::rejectSkillType(input.type);
       const auto rec = documents.create(path, input);
       auditLog.record("create_document", rec.path, true, "created");
       return textContent("Created " + rec.path);
@@ -840,8 +841,9 @@ tool_handler makeCreateDocumentHandler(vault::DocumentService& documents,
 // isn't touching.
 tool_handler makeUpdateDocumentHandler(vault::DocumentService& documents,
                                                index::McpAuditLog& auditLog,
-                                               LazyEmbeddingProvider& lazyProvider) {
-  return [&documents, &auditLog, &lazyProvider](const json& params) -> json {
+                                               LazyEmbeddingProvider& lazyProvider,
+                                               const index::McpSkillWriteSetting& skillWrites) {
+  return [&documents, &auditLog, &lazyProvider, &skillWrites](const json& params) -> json {
     if (!params.contains("path") || !params["path"].is_string() ||
         params["path"].get<std::string>().empty()) {
       throw mcp_exception(error_code::invalid_params, "missing 'path'");
@@ -851,7 +853,8 @@ tool_handler makeUpdateDocumentHandler(vault::DocumentService& documents,
 
     try {
       const vault::DocumentRecord existing = documents.get(path);
-      vault::rejectSkillType(existing.frontMatter.type);
+      const bool skillWrite = skillWrites.enabled();
+      if (!skillWrite) vault::rejectSkillType(existing.frontMatter.type);
 
       vault::DocumentInput input;
       input.title = params.value("title", existing.frontMatter.title);
@@ -869,7 +872,7 @@ tool_handler makeUpdateDocumentHandler(vault::DocumentService& documents,
         input.tags = stringItems(params["tags"]);
       }
 
-      vault::rejectSkillType(input.type);
+      if (!skillWrite) vault::rejectSkillType(input.type);
       const auto rec = documents.update(path, input);
       auditLog.record("update_document", path, true, "updated");
       return textContent("Updated " + rec.path);
@@ -953,8 +956,11 @@ tool_handler makeCompleteTaskHandler(vault::DocumentService& documents,
 // a "public"-scope server is reported as not found, as get_document would.
 tool_handler makeMoveDocumentHandler(vault::DocumentService& documents,
                                      index::McpAuditLog& auditLog,
-                                     LazyEmbeddingProvider& lazyProvider, bool includePrivate) {
-  return [&documents, &auditLog, &lazyProvider, includePrivate](const json& params) -> json {
+                                     LazyEmbeddingProvider& lazyProvider,
+                                     const index::McpSkillWriteSetting& skillWrites,
+                                     bool includePrivate) {
+  return [&documents, &auditLog, &lazyProvider, &skillWrites,
+          includePrivate](const json& params) -> json {
     if (!params.contains("path") || !params["path"].is_string() ||
         params["path"].get<std::string>().empty()) {
       throw mcp_exception(error_code::invalid_params, "missing 'path'");
@@ -972,7 +978,9 @@ tool_handler makeMoveDocumentHandler(vault::DocumentService& documents,
       if (!includePrivate && documents.get(path).frontMatter.visibility != "public") {
         throw vault::DocumentNotFoundError(path);
       }
-      const auto rewritten = vault::rewritesForModelFacingMove(documents, path, newPath);
+      const auto rewritten = skillWrites.enabled()
+                                 ? documents.documentsRewrittenByRename(path, newPath)
+                                 : vault::rewritesForModelFacingMove(documents, path, newPath);
       const auto moved = documents.rename(path, newPath);
       const auto linkers = std::count_if(rewritten.begin(), rewritten.end(),
                                          [&](const std::string& p) { return p != path; });
@@ -1034,8 +1042,9 @@ std::string decodeContentBase64Param(const json& params) {
 tool_handler makeAttachFileHandler(vault::DocumentService& documents,
                                            vault::AttachmentService& attachments,
                                            index::McpAuditLog& auditLog,
-                                           LazyEmbeddingProvider& lazyProvider) {
-  return [&documents, &attachments, &auditLog, &lazyProvider](
+                                           LazyEmbeddingProvider& lazyProvider,
+                                           const index::McpSkillWriteSetting& skillWrites) {
+  return [&documents, &attachments, &auditLog, &lazyProvider, &skillWrites](
              const json& params) -> json {
     if (!params.contains("path") || !params["path"].is_string() ||
         params["path"].get<std::string>().empty()) {
@@ -1067,7 +1076,8 @@ tool_handler makeAttachFileHandler(vault::DocumentService& documents,
     lazyProvider.ensureLoaded();
 
     try {
-      vault::rejectSkillType(documents.get(path).frontMatter.type);
+      const auto owner = documents.get(path);
+      if (!skillWrites.enabled()) vault::rejectSkillType(owner.frontMatter.type);
       vault::AttachedFile attached;
       if (hasSource) {
         attached = vault::attachFileAndLinkFromPath(
@@ -1110,10 +1120,10 @@ void runServer(const std::string& serverName, const std::string& serverVersion,
                index::FtsSearch& search, index::NavQueries& nav,
                index::IndexUpdater& indexUpdater, vault::DocumentService& documents,
                vault::AttachmentService& attachments, const vault::VaultRepository& vault,
-               index::McpAuditLog& auditLog, index::QueryBlocks& queryBlocks,
-               index::CalendarQueries& calendarQueries, index::GraphQueries& graph,
-               const vault::SkillCatalog& skills, bool includePrivate, bool writeAccess,
-               const config::AppConfig& cfg) {
+               index::McpAuditLog& auditLog, const index::McpSkillWriteSetting& skillWrites,
+               index::QueryBlocks& queryBlocks, index::CalendarQueries& calendarQueries,
+               index::GraphQueries& graph, const vault::SkillCatalog& skills,
+               bool includePrivate, bool writeAccess, const config::AppConfig& cfg) {
   LazyEmbeddingProvider lazyProvider(indexUpdater, cfg);
 
   server srv(serverName, serverVersion);
@@ -1267,7 +1277,7 @@ void runServer(const std::string& serverName, const std::string& serverVersion,
             .with_string_param("description", mcp::kDescriptionParamDescription, false)
             .build();
     srv.register_tool(createDocumentTool,
-                       makeCreateDocumentHandler(documents, auditLog, lazyProvider));
+                       makeCreateDocumentHandler(documents, auditLog, lazyProvider, skillWrites));
 
     tool updateDocumentTool =
         tool_builder("update_document")
@@ -1296,7 +1306,7 @@ void runServer(const std::string& serverName, const std::string& serverVersion,
             .with_string_param("description", mcp::kDescriptionParamDescription, false)
             .build();
     srv.register_tool(updateDocumentTool,
-                       makeUpdateDocumentHandler(documents, auditLog, lazyProvider));
+                       makeUpdateDocumentHandler(documents, auditLog, lazyProvider, skillWrites));
 
     tool completeTaskTool =
         tool_builder("complete_task")
@@ -1310,12 +1320,13 @@ void runServer(const std::string& serverName, const std::string& serverVersion,
     tool moveDocumentTool =
         tool_builder("move_document")
             .with_description(std::string(mcp::kMoveDocumentDescription) +
-                              mcp::kMoveDocumentSkillRefusal)
+                              mcp::kMoveDocumentSkillRefusalUnlessAllowed)
             .with_string_param("path", "Vault-relative path of the document to move", true)
             .with_string_param("new_path", mcp::kMoveDocumentNewPathDescription, true)
             .build();
     srv.register_tool(moveDocumentTool,
-                       makeMoveDocumentHandler(documents, auditLog, lazyProvider, includePrivate));
+                       makeMoveDocumentHandler(documents, auditLog, lazyProvider, skillWrites,
+                                               includePrivate));
 
     tool attachFileTool =
         tool_builder("attach_file")
@@ -1343,7 +1354,8 @@ void runServer(const std::string& serverName, const std::string& serverVersion,
                                 false)
             .build();
     srv.register_tool(attachFileTool,
-                       makeAttachFileHandler(documents, attachments, auditLog, lazyProvider));
+                       makeAttachFileHandler(documents, attachments, auditLog, lazyProvider,
+                                             skillWrites));
   }
 
   // CRITICAL: nothing in this process may ever write to stdout except

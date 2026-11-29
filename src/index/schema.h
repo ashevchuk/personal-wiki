@@ -355,8 +355,8 @@ inline constexpr const char* kMigration13 = R"sql(
 ALTER TABLE documents ADD COLUMN done_at TEXT NOT NULL DEFAULT '';
 )sql";
 
-// Migration 14: admin opt-in letting remote MCP write tools create, edit,
-// attach to and move `type: skill` documents. Default 0: skills stay
+// Migration 14: admin opt-in letting the MCP write tools (stdio and HTTP)
+// create, edit, attach to and move `type: skill` documents. Default 0: skills stay
 // read-only to every model-facing path unless the admin turns this on.
 inline constexpr const char* kMigration14 = R"sql(
 ALTER TABLE mcp_remote_config ADD COLUMN skill_write_enabled INTEGER NOT NULL DEFAULT 0;

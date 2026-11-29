@@ -13,8 +13,9 @@ class DocumentService;
 // skills: instructions that steer later model sessions. No model-facing write
 // path (MCP tools over stdio or HTTP, the remote agent) may create one, edit
 // one, turn a document into one, or attach files to one; skills are authored
-// through the web UI, or over remote MCP when the admin enables skill writes
-// (RemoteMcpSettings::skillWriteEnabled). The web routes do not use this check.
+// through the web UI, or over MCP (stdio or HTTP) when the admin enables skill
+// writes (mcp_remote_config.skill_write_enabled). The web routes do not use
+// this check.
 inline constexpr std::string_view kSkillDocumentType = "skill";
 
 // Case-insensitive, surrounding ASCII whitespace ignored, so a hand-edited

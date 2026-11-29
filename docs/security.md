@@ -153,9 +153,9 @@ that app in a same-origin iframe. No CORS headers are sent at all.
 - `move_document` is refused for a skill document and for a document a
   skill links to, so a caller-chosen path never lands in a skill's body.
 - Skill documents are read-only to every model-facing write path unless
-  the admin turns on remote skill writes (off by default, needs remote
-  write access, re-checked at upload `PUT`); stdio and `/mcp/agent` never
-  write skills.
+  the admin turns on skill writes (off by default; applies to both MCP
+  transports, each only with its own write access; re-checked on every
+  stdio call and at upload `PUT`); `/mcp/agent` never writes skills.
 - MCP attachment reads follow the owning document's visibility and reject
   paths outside a co-located `.assets/` folder or with a hidden segment.
   The stdio `dest_path` needs `[mcp].write_access` and creates a new file
@@ -290,16 +290,18 @@ sink.
   `updated` ignored on create, no absolute sandbox path in any response.
 - Remote MCP: token lifecycle, independent revocation, write, agent and
   skill-write toggles (CSRF required, skill writes re-checked at upload
-  `PUT`, never on stdio), dot-path refusal, host-file `source_path` and
-  `dest_path` refusal, single-use upload and download tickets (no token,
-  IP allowlist enforced, a deleted attachment is `404`); the bearer token is rejected from the query string and
-  in any altered form (truncated, extended, extra words, wrong scheme,
+  `PUT` and followed by a running stdio `wiki-mcp`, which needs its own
+  write access), dot-path refusal, host-file `source_path` and `dest_path`
+  refusal, single-use upload and download tickets (no token, IP allowlist
+  enforced, a deleted attachment is `404`); the bearer token is rejected
+  from the query string and in any altered form (truncated, extended, extra words, wrong scheme,
   oversized); every tool answers wrong-type arguments with a JSON-RPC
   result or error, on both transports, and the server stays up.
 - MCP protocol: both revisions (2025-03-26 and 2026-07-28) on both
   transports, header and version validation, `type: skill` documents
-  read-only to every model-facing write path while remote skill writes
-  are off (and to stdio when they are on), skills served with digests
+  read-only to every model-facing write path while skill writes are off,
+  a running `wiki-mcp` following the switch without a restart, skills
+  served with digests
   that match the served bytes.
 - MCP visibility at stdio `scope = "public"`: no tool reveals a private
   document (search, browse, query, tags, calendar, skills, attachments),

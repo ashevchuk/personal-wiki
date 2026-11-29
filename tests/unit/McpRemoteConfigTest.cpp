@@ -1,5 +1,6 @@
 #include "auth/McpRemoteConfig.h"
 #include "index/Database.h"
+#include "index/McpSkillWriteSetting.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -252,4 +253,20 @@ TEST_CASE("McpRemoteConfig: skill writes default off and are independent of the 
   settings = cfg.get();
   REQUIRE_FALSE(settings.skillWriteEnabled);
   REQUIRE(settings.enabled);
+}
+
+TEST_CASE("McpSkillWriteSetting reads the switch the admin sets", "[McpRemoteConfig]") {
+  TempDb db;
+  Database database(db.path());
+  database.migrate();
+  McpRemoteConfig cfg(database);
+  const wikicore::index::McpSkillWriteSetting setting(database);
+
+  REQUIRE_FALSE(setting.enabled());  // no row yet
+  cfg.setEnabled(true);
+  REQUIRE_FALSE(setting.enabled());
+  cfg.setSkillWriteEnabled(true);
+  REQUIRE(setting.enabled());
+  cfg.setSkillWriteEnabled(false);
+  REQUIRE_FALSE(setting.enabled());
 }

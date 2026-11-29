@@ -11,8 +11,10 @@ namespace wikicore::auth {
 struct RemoteMcpSettings {
   bool enabled = false;
   bool writeEnabled = false;
-  // Lets the remote write tools touch `type: skill` documents; effective
-  // only together with writeEnabled. Never applies to POST /mcp/agent.
+  // Lets the MCP write tools touch `type: skill` documents, on both
+  // transports: here together with writeEnabled, for stdio wiki-mcp with
+  // [mcp].write_access (read there through index::McpSkillWriteSetting).
+  // Never applies to POST /mcp/agent.
   bool skillWriteEnabled = false;
 };
 

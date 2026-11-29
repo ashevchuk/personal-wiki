@@ -1813,17 +1813,51 @@ def run_mcp_skill_write_checks(admin, anon, csrf, mcp_auth, mcp_bin, sandbox):
     check("switch off again: remote update_document of a skill refused",
           is_error is True and body_of("skills/mcp-made.md") == skill_body, text)
 
-    put_config({"skillWriteEnabled": True})
-    proc = subprocess.run([mcp_bin], cwd=os.path.join(sandbox, "mcp-write"), capture_output=True,
-                          text=True, timeout=30, input=json.dumps(
-                              {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
-                                  "name": "update_document",
-                                  "arguments": {"path": "skills/mcp-made.md", "body": "x\n"}}})
-                          + "\n")
-    reply = (json.loads(proc.stdout.splitlines()[0]).get("result") or {}) if proc.stdout else {}
-    check("switch on: stdio wiki-mcp still refuses skill writes",
-          reply.get("isError") is True and body_of("skills/mcp-made.md") == skill_body,
-          f"reply={reply!r}")
+    # One running wiki-mcp (write_access on): refused while the switch is
+    # off, allowed after the admin turns it on, with no restart in between.
+    proc = subprocess.Popen([mcp_bin], cwd=os.path.join(sandbox, "mcp-write"),
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, text=True)
+
+    def stdio_call(rid, name, arguments):
+        proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": rid, "method": "tools/call",
+                                     "params": {"name": name, "arguments": arguments}}) + "\n")
+        proc.stdin.flush()
+        return json.loads(proc.stdout.readline()).get("result") or {}
+
+    try:
+        reply = stdio_call(1, "update_document", {"path": "skills/mcp-made.md", "body": "x\n"})
+        check("switch off: stdio wiki-mcp refuses a skill write",
+              reply.get("isError") is True and body_of("skills/mcp-made.md") == skill_body,
+              f"reply={reply!r}")
+        put_config({"skillWriteEnabled": True})
+        reply = stdio_call(2, "update_document", {"path": "skills/mcp-made.md",
+                                                  "body": "Edited over stdio.\n"})
+        check("switch on: the same running wiki-mcp now writes the skill",
+              reply.get("isError") is False
+              and body_of("skills/mcp-made.md") == "Edited over stdio.\n", f"reply={reply!r}")
+        reply = stdio_call(3, "create_document", {"path": "skills/stdio-made.md", "type": "skill",
+                                                  "description": "Made over stdio"})
+        check("switch on: stdio create_document of a skill succeeds",
+              reply.get("isError") is False, f"reply={reply!r}")
+    finally:
+        proc.stdin.close()
+        proc.wait(timeout=30)
+
+    read_only = subprocess.run([mcp_bin], cwd=sandbox, capture_output=True, text=True, timeout=30,
+                               input=json.dumps({"jsonrpc": "2.0", "id": 1,
+                                                 "method": "tools/list"}) + "\n")
+    ro_tools = {t["name"]: t for t in json.loads(read_only.stdout.splitlines()[0])["result"]["tools"]}
+    check("switch on: a wiki-mcp without write_access still has no write tools",
+          "update_document" not in ro_tools and "create_document" not in ro_tools,
+          sorted(ro_tools))
+    write_list = subprocess.run(
+        [mcp_bin], cwd=os.path.join(sandbox, "mcp-write"), capture_output=True, text=True,
+        timeout=30, input=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}) + "\n")
+    stdio_move = next(t for t in json.loads(write_list.stdout.splitlines()[0])["result"]["tools"]
+                      if t["name"] == "move_document")
+    check("stdio move_document says the skill refusal depends on the admin switch",
+          "unless the admin allows skill writes" in stdio_move["description"])
     put_config({"skillWriteEnabled": False})
 
     _, _, audit = admin.get_json("/api/admin/mcp-audit-log")

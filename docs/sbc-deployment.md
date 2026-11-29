@@ -356,9 +356,10 @@ without a restart.
   the allowlist is an extra layer.
 - **Use one token per client.** A token is shown once, on creation or
   regeneration. Regenerating invalidates the old value immediately.
-- **Allow creating and editing skills** (off by default) lets the remote
-  write tools change `type: skill` documents, which steer later client
-  sessions. Turn it on only while you need it.
+- **Allow creating and editing skills** (off by default) lets the MCP
+  write tools, remote and local `wiki-mcp` alike, change `type: skill`
+  documents, which steer later client sessions. Turn it on only while you
+  need it.
 - **Agent access** (per token, off by default) enables `POST /mcp/agent`,
   where the wiki's own `[llm]` decides what to write. Leave it off for
   clients that call tools directly.

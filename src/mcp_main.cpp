@@ -73,6 +73,7 @@ static int runWikiMcp(int argc, char** argv) {
   wikicore::index::FtsSearch search(db);
   wikicore::index::NavQueries nav(db);
   wikicore::index::McpAuditLog auditLog(db);
+  const wikicore::index::McpSkillWriteSetting skillWrites(db);
   wikicore::index::QueryBlocks queryBlocks(db, search);
   wikicore::index::CalendarQueries calendarQueries(db);
   wikicore::index::GraphQueries graphQueries(db);
@@ -86,7 +87,8 @@ static int runWikiMcp(int argc, char** argv) {
   const bool includePrivate = cfg.mcpScope != "public";
 
   wikicore::mcp::runServer("personal-wiki", wikicore::versionNumber(), search, nav,
-                            indexUpdater, documents, attachments, vault, auditLog, queryBlocks,
+                            indexUpdater, documents, attachments, vault, auditLog, skillWrites,
+                            queryBlocks,
                             calendarQueries, graphQueries, skills, includePrivate,
                             cfg.mcpWriteAccess, cfg);
 

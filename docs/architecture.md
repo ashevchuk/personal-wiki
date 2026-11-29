@@ -409,7 +409,9 @@ SHA-256 hashes, labeled per client, and revocable individually; token
 comparison is constant-time across every row. Remote write access has its
 own switch, independent of `[mcp].write_access`, and skill writes a further
 one on top of it. `enabled`, write access, skill writes and the IP allowlist
-are global; the only per-token setting is `agent_access`. Upload tickets
+are global; the only per-token setting is `agent_access`. Skill writes also
+apply to stdio: `wiki-mcp` reads the flag on each call
+(`index::McpSkillWriteSetting`). Upload tickets
 (`attach_file_begin`) are files in `.mcp-uploads/`; download tickets
 (`get_attachment_begin`) live in memory (`auth::McpDownloadTickets`).
 

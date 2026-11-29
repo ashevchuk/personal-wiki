@@ -6,6 +6,7 @@
 #include "index/GraphQueries.h"
 #include "index/IndexUpdater.h"
 #include "index/McpAuditLog.h"
+#include "index/McpSkillWriteSetting.h"
 #include "index/NavQueries.h"
 #include "index/QueryBlocks.h"
 #include "vault/AttachmentService.h"
@@ -40,6 +41,9 @@ namespace wikicore::mcp {
 // tools aren't registered at all and get_attachment's schema has no
 // dest_path (absent from tools/list, not merely present-and-erroring) —
 // exactly what "behind a flag" means here.
+// `skillWrites` is the admin's skill-write switch, read on every write
+// call: while it is on, the write tools may create, edit, attach to and
+// move `type: skill` documents (vault::rejectSkillType otherwise).
 // `auditLog` records every write attempt, success or failure, regardless
 // of this flag's current value (a write made while the flag was on stays
 // in the log even after it's turned back off).
@@ -56,9 +60,9 @@ void runServer(const std::string& serverName, const std::string& serverVersion,
                index::FtsSearch& search, index::NavQueries& nav,
                index::IndexUpdater& indexUpdater, vault::DocumentService& documents,
                vault::AttachmentService& attachments, const vault::VaultRepository& vault,
-               index::McpAuditLog& auditLog, index::QueryBlocks& queryBlocks,
-               index::CalendarQueries& calendarQueries, index::GraphQueries& graph,
-               const vault::SkillCatalog& skills, bool includePrivate, bool writeAccess,
-               const config::AppConfig& cfg);
+               index::McpAuditLog& auditLog, const index::McpSkillWriteSetting& skillWrites,
+               index::QueryBlocks& queryBlocks, index::CalendarQueries& calendarQueries,
+               index::GraphQueries& graph, const vault::SkillCatalog& skills,
+               bool includePrivate, bool writeAccess, const config::AppConfig& cfg);
 
 }  // namespace wikicore::mcp

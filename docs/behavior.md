@@ -119,9 +119,10 @@ code is built, just what you'll notice as someone using or running it.
   to `skill`, attach a file to one, or move one. Moving a document that a
   skill links to is refused too, since the move would rewrite that link.
   The type is matched ignoring case and surrounding spaces. The Account
-  page's **Allow creating and editing skills** (Remote MCP) lifts this
-  for the remote MCP tools only; the local `wiki-mcp` and the remote agent
-  (`/mcp/agent`) are still refused.
+  page's **Allow creating and editing skills** (in the Remote MCP section)
+  lifts this for both remote MCP and the local `wiki-mcp`, each when its
+  own write access is on; a running `wiki-mcp` follows the switch without
+  a restart. The remote agent (`/mcp/agent`) never writes skills.
 - **A `description` written by hand as a YAML map or list is kept as is**
   when a save leaves the Description field empty; the app cannot show or
   clear it. Replace it with text in the field, or edit the file.
