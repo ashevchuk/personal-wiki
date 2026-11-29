@@ -31,8 +31,7 @@ class EmbeddingProvider {
   // the same way a passage is embedded measurably weakens the
   // similarity-score gap between genuinely relevant and irrelevant
   // documents (see LocalEmbeddingProvider's own comment, and
-  // docs/embeddings.md's "hybrid search relevance" writeup, for real
-  // measured numbers). FtsSearch::tryHybridSearch() calls this, never
+  // docs/embeddings.md's "Relevance tuning"). FtsSearch::tryHybridSearch() calls this, never
   // embed(), for the query side.
   virtual std::vector<float> embedQuery(const std::string& text) { return embed(text); }
 
@@ -51,9 +50,7 @@ class EmbeddingProvider {
 
   // A stable string identifying WHICH model/configuration this provider
   // instance actually embeds with — NOT just its dimensionality.
-  // EmbeddingIndexer::ensureTable() compares this (see
-  // docs/embeddings.md's "vec0's dimension is fixed at CREATE time" +
-  // the model-identity follow-up) because two different models can
+  // EmbeddingIndexer::ensureTable() compares this because two different models can
   // share the same dimensions() (384 is a common small-model size) while
   // producing genuinely incompatible vector spaces for the same text —
   // dimensions() alone would silently let stored vectors from an OLD

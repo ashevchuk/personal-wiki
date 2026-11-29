@@ -216,8 +216,7 @@ TEST_CASE("FtsSearch: a genuinely unrelated document does NOT appear in "
   // regardless of actual relevance. Without a fix, a one-word query
   // against a handful of documents returns totally unrelated ones
   // alongside the couple of actually-relevant results. See
-  // docs/embeddings.md's "hybrid search relevance" writeup for the real
-  // measured numbers behind the fix (a query-side instruction prefix,
+  // docs/embeddings.md's "Relevance tuning" for the fix (a query-side instruction prefix,
   // via embedQuery(), plus a configurable cosine-distance cutoff in
   // FtsSearch itself).
   TempDb env;

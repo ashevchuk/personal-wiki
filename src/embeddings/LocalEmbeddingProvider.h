@@ -30,8 +30,7 @@ class LocalEmbeddingProvider : public EmbeddingProvider {
   // the model's own card recommends
   // "Represent this sentence for searching relevant passages: " — see
   // config.example.toml's [embeddings] section and
-  // docs/embeddings.md's "hybrid search relevance" writeup for real,
-  // measured before/after numbers. Throws std::runtime_error if the model
+  // docs/embeddings.md's "Relevance tuning". Throws std::runtime_error if the model
   // at `modelPath` fails to load.
   // threads / queryThreads: CPU threads for the document and query
   // contexts; 0 keeps llama.cpp's default.
@@ -81,8 +80,7 @@ class LocalEmbeddingProvider : public EmbeddingProvider {
   // threads could, and did, call embed() on this same ctx_ at the same
   // time. Found live: reproduced as a hard SIGSEGV under qemu-arm-static
   // with two threads calling embed() on one provider instance
-  // concurrently (see docs/embeddings.md's "real bugs" — not a
-  // hypothetical, a real crash caught before it could hit production).
+  // concurrently.
   // Serializing embed() calls here (rather than pushing this requirement
   // onto every caller) is the right owner for it: this provider is the
   // one thing that actually knows its own inference isn't reentrant, and

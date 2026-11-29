@@ -15,7 +15,7 @@ namespace wikicore::embeddings {
 // std::runtime_error, never silently falls back to NullEmbeddingProvider,
 // for "local"/"cloud" when this binary wasn't built with the matching
 // WIKI_ENABLE_LOCAL_EMBEDDINGS/WIKI_ENABLE_CLOUD_EMBEDDINGS flag. See
-// docs/embeddings.md's "Fail loudly, not silently".
+// docs/embeddings.md's "Build-time options".
 std::unique_ptr<EmbeddingProvider> createEmbeddingProvider(
     const config::AppConfig& config);
 

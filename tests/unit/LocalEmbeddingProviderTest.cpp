@@ -243,9 +243,8 @@ TEST_CASE("LocalEmbeddingProvider: embedQuery() with a configured prefix "
   // model card: "Represent this sentence for searching relevant
   // passages: "). Without it, a bare one-word query embeds too close to
   // genuinely unrelated passages for any distance threshold to cleanly
-  // separate them — see docs/embeddings.md's "hybrid search relevance"
-  // writeup for the full real-measured numbers this test's assertions
-  // are drawn from.
+  // separate them — see docs/embeddings.md's "Relevance tuning"
+  // (query_prefix).
   LocalEmbeddingProvider withPrefix(
       WIKI_TEST_EMBEDDING_MODEL_PATH,
       "Represent this sentence for searching relevant passages: ");

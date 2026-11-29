@@ -332,7 +332,7 @@ int64_t IndexUpdater::upsertOne(const DocumentIndexEntry& entry) {
   // search is strictly additive to it. Unlike the very first version of
   // this code, a failure now ALSO records itself (EmbeddingIndexer's
   // document_embedding_state) so an admin can see and manually retry it
-  // — see docs/embeddings.md's "Skip-if-unchanged and self-healing" —
+  // — see docs/embeddings.md's "Admin visibility and control" —
   // rather than the only visibility being "semantic search silently
   // doesn't find this one document".
   if (provider_ != nullptr) {

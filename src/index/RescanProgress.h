@@ -20,7 +20,7 @@ namespace wikicore::index {
 //
 // Exists specifically because a large vault's first-ever embeddings
 // rescan (or any --reindex on a big vault) can take real, human-visible
-// time — see docs/embeddings.md's "Non-blocking startup rescan" — and
+// time — see docs/embeddings.md's "Performance" — and
 // "is it done yet, and how far did it get" was previously answerable
 // only by tailing server logs.
 struct RescanProgress {

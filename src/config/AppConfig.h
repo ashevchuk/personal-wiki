@@ -103,7 +103,7 @@ struct AppConfig {
   // WIKI_ENABLE_LOCAL_EMBEDDINGS/WIKI_ENABLE_CLOUD_EMBEDDINGS build flag —
   // EmbeddingProviderFactory throws a clear startup error naming the
   // missing flag rather than silently falling back to "none" when it
-  // doesn't (see docs/embeddings.md's "Fail loudly, not silently").
+  // doesn't (see docs/embeddings.md's "Build-time options").
   std::string embeddingsProvider = "none";
   // Local only — path to a GGUF model file. Ignored for "none"/"cloud".
   std::string embeddingsModelPath;

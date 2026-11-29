@@ -26,7 +26,7 @@
 # Stage 1: build. debian:bookworm-slim, not alpine — vcpkg's classic Linux
 # triplets (x64-linux/arm64-linux/arm-linux) target glibc; forcing musl
 # here would mean fighting the exact same category of cross-toolchain
-# friction docs/sbc-deployment.md's "Cross-compilation" section already
+# friction docs/sbc-deployment.md's "Path B" section already
 # describes for real musl targets, for zero benefit on a normal glibc host.
 # ---------------------------------------------------------------------------
 FROM debian:bookworm-slim AS build

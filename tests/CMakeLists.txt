@@ -81,9 +81,8 @@ add_test(NAME unit_tests COMMAND unit_tests)
 # WIKI_ENABLE_LOCAL_EMBEDDINGS is on (the provider must actually be
 # compiled in) AND WIKI_TEST_EMBEDDING_MODEL_PATH points at a real file —
 # same opt-in shape as security_e2e.py's "only if wiki-server exists" gate
-# above. See docs/embeddings.md's "Real-model verification" section for the
-# actual cosine-similarity numbers this test's thresholds are based on
-# (observed with bge-small-en-v1.5, not guessed).
+# above. This test's thresholds are based on cosine similarities observed
+# with bge-small-en-v1.5.
 set(WIKI_TEST_EMBEDDING_MODEL_PATH "" CACHE FILEPATH
     "Path to a real GGUF embedding model, to run LocalEmbeddingProviderTest against it")
 if(WIKI_ENABLE_LOCAL_EMBEDDINGS AND WIKI_TEST_EMBEDDING_MODEL_PATH)

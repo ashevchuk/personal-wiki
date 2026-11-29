@@ -141,7 +141,7 @@ target_link_libraries(wikicore PUBLIC
   PkgConfig::ARGON2
 )
 # EmbeddingProviderFactory checks these at compile time to give the
-# fail-loudly error from docs/embeddings.md ("Fail loudly, not silently")
+# fail-loudly error from docs/embeddings.md ("Build-time options")
 # instead of silently falling back to NullEmbeddingProvider when a config
 # asks for a provider kind this particular binary wasn't built with.
 if(WIKI_ENABLE_LOCAL_EMBEDDINGS)

@@ -13,8 +13,7 @@ name: CI
 #     they report is a measured, accepted gap rather than a hard failure
 #     (see tests/integration/_stress_common.py's module docstring), so they
 #     don't gate every push, but they do need to run SOMEWHERE regularly —
-#     both found real bugs live the first time they were actually run
-#     (see docs/architecture.md's "Stress testing" entry).
+#     both found real bugs live the first time they were actually run.
 #
 # Deliberately does NOT build the tests/fuzz/ libFuzzer targets
 # (WIKI_ENABLE_FUZZING, off by default, Clang-only) — those are a manual,

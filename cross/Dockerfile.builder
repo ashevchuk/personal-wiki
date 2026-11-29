@@ -22,8 +22,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # cross-toolchain package needed beyond this one tarball.
 ARG ZIG_VERSION=0.16.0
 # Which cross/<name>/ toolchain to use — defaults to the long-documented
-# armv7 target. The directory name always equals the triplet name (see
-# docs/sbc-deployment.md's "Porting to a different board" section), so
+# armv7 target. The directory name always equals the triplet name, so
 # this one ARG is enough; no separate cross-dir ARG needed.
 ARG WIKI_CROSS_TRIPLET=arm-musl
 # Extra -D... CMake cache flags (see the main Dockerfile's own

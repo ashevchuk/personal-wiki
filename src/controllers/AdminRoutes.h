@@ -101,9 +101,8 @@ namespace wikicore::controllers {
 //   GET  /api/admin/embeddings-status
 //     -> {configured, providerModel, dimensions, vectorSearchEnabled,
 //         needingAttention: [{documentRowId, path, title, lastError}]}.
-//        `configured` is false for provider="none" (providerModel=="none")
-//        — see docs/embeddings.md's "Three real bugs" section on why this
-//        check matters. `needingAttention` is
+//        `configured` is false for provider="none" (providerModel=="none").
+//        `needingAttention` is
 //        EmbeddingIndexer::listNeedingAttention() as-is: never attempted,
 //        or last attempt failed — never documents merely due for a routine
 //        hash-mismatch re-embed on next save.

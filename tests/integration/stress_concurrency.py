@@ -8,7 +8,7 @@ order). This script fires the same mechanisms from many threads at once,
 because several of them are check-then-act across two separate lock
 acquisitions or two separate SQLite connections — a shape that reads fine
 sequentially and can still misbehave only under real concurrency. See
-docs/architecture.md's "VaultWatcher::start() blocks..." entry for a prior
+docs/architecture.md's "VaultWatcher gets its own Database" for a prior
 example of exactly this class of bug (a real race, not hypothetical) —
 this script exists to keep hunting for that class of bug in the pieces
 that were never load-tested before.

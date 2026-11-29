@@ -205,7 +205,7 @@ TEST_CASE("IndexUpdater::upsertOne never calls embed() at all for a "
   // produces a vector whose semantic signal is too weak to reliably land
   // far from unrelated queries — no distance threshold alone fixes a
   // document whose OWN vector doesn't carry a strong enough signal. See
-  // docs/embeddings.md's "A real relevance bug" for the measured numbers.
+  // docs/embeddings.md's "Relevance tuning" (min_content_words).
   TempDb env;
   LocalEmbeddingProvider realProvider(WIKI_TEST_EMBEDDING_MODEL_PATH);
   CountingEmbeddingProvider provider(realProvider);
