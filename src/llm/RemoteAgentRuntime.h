@@ -32,7 +32,7 @@ struct RemoteAgentTurn {
 // unsafe to drive concurrently from two unrelated callers.
 //
 // Tools: search_documents/list_tags/list_documents/get_document/
-// get_calendar_events (read) plus create_document (the only write tool).
+// get_calendar_events (read) plus create_document and complete_task (write).
 // The dividing line that matters here is NOT "read vs write" in general --
 // it's drawn at two specific things this class deliberately does NOT
 // expose: update_document/attach_file (letting the model silently rewrite
