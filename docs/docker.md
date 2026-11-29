@@ -1,27 +1,8 @@
 # Docker
 
-**This is not the recommended path for a weak or old ARM SBC.** Docker
-itself needs a reasonably modern kernel and glibc, and the actual
-real-hardware target this project is verified against (Debian 9 stretch,
-armv7, glibc 2.24, end-of-life) is too old to run a modern Docker Engine
-at all — it's also too old for native on-device compilation, which needs
-a C++20 toolchain the distro doesn't have. For that class of device, use
-the zig cross-compile path instead (see
-[`docs/sbc-deployment.md`](sbc-deployment.md)).
-
-This Dockerfile is for the "I want to try this right now" path: a
-desktop, a NAS, a cloud VM, or a Pi 4/5 running a 64-bit OS new enough to
-run Docker properly.
-
-Two of `tools/wiki-ops.sh`'s container variants have actually been run
-end-to-end on a real aarch64 SBC (an Orange Pi One Plus): `container-arm`
-(a `buildx`-built, QEMU-emulated ARM image) and `container-native` (a
-`buildx`-built `linux/arm64` binary, deployed as a plain systemd install
-rather than a running container). See
-[`docs/sbc-deployment.md`](sbc-deployment.md)'s "Real-hardware
-verification status" for exactly what each one exercises.
-The plain `container` variant below is verified on x86_64 only, not yet
-on ARM hardware specifically.
+For a desktop, NAS, cloud VM or a Pi 4/5 on a 64-bit OS. Docker needs a
+reasonably modern kernel and glibc; for old or weak ARM boards use a
+static binary instead (see [`sbc-deployment.md`](sbc-deployment.md)).
 
 ## Quick start
 
