@@ -86,6 +86,9 @@ title, tag and file name as untrusted, whatever channel it came from.
 - md4c runs with `MD_FLAG_NOHTMLBLOCKS | MD_FLAG_NOHTMLSPANS`: raw HTML in
   a document body is escaped, never passed through. This is the primary
   defense; there is no separate sanitizer pass.
+- md4c comes from a patched vcpkg overlay port (`overlay-ports/md4c/`,
+  selected by `vcpkg-configuration.json`) that backports the fix for
+  OSV-2022-126, an out-of-bounds read in table alignment parsing.
 - `<a href>` keeps only `http`, `https`, `mailto`, `tel`, relative URLs and
   fragments. Other schemes (`javascript:`, `data:`, `vbscript:`, with any
   case, leading control bytes, embedded whitespace or character

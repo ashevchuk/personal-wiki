@@ -352,7 +352,10 @@ flowchart LR
 - Stylesheets are injected by script after `<base>` is set, so relative URLs
   resolve against the mount root under any `base_path`.
 - Themes are self-contained files in `static/css/themes/`, discovered at
-  startup. Adding one is adding a file.
+  startup. Adding one is adding a file with a
+  `/* fouc-bg: ...; fouc-fg: ...; */` comment near the top (its own
+  `--bg`/`--fg`), used for the placeholder painted before the stylesheet
+  loads.
 - Vendored client libraries (Toast UI Editor, mermaid.js, Prism, KaTeX) are
   committed and load lazily, only on pages that use them.
 
