@@ -1583,6 +1583,107 @@ def run_mcp_attachment_checks(admin, anon, csrf, mcp_auth, mcp_bin, sandbox):
           and private_list.get("isError") is True, f"replies={folder_list!r} {private_list!r}")
 
 
+def run_mcp_move_checks(admin, anon, csrf, mcp_auth, mcp_bin, sandbox):
+    """move_document on both transports: the document, its attachments and
+    inbound links move together, and no move may rewrite a skill."""
+    csrf_hdr = {"X-CSRF-Token": csrf}
+
+    def create(path, body, doc_type="note"):
+        status, _, raw = admin.post_json(
+            "/api/documents", {"path": path, "title": path, "type": doc_type,
+                               "visibility": "private", "body": body}, headers=csrf_hdr)
+        check(f"web admin creates {path}", status in (200, 201), f"got {status} body={raw[:200]!r}")
+
+    def body_of(path):
+        status, _, raw = admin.get(f"/api/documents/{path}?content=markdown")
+        return json.loads(raw).get("body") if status == 200 else None
+
+    def remote(name, arguments):
+        _, _, raw = anon.post_json(
+            "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                     "params": {"name": name, "arguments": arguments}}, headers=mcp_auth)
+        result = json.loads(raw).get("result") or {}
+        return result.get("isError"), (result.get("content") or [{}])[0].get("text", "")
+
+    create("moves/src.md", "source\n")
+    status, _, raw = admin.upload("/api/attachments/moves/src.md", "fig.png", b"\x89PNG-move",
+                                  headers=csrf_hdr)
+    check("web admin attaches a file to the move source", status in (200, 201), f"got {status}")
+    create("moves/linker.md", "See [[moves/src]] and ![f](assets/moves/src.assets/fig.png)\n")
+    create("moves/taken.md", "occupied\n")
+    create("moves/skill-linked.md", "x\n")
+    create("skills/move-guard.md", "Read [[moves/skill-linked]].\n", doc_type="skill")
+
+    _, _, raw = anon.post_json("/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+                               headers=mcp_auth)
+    tools = {t["name"]: t for t in json.loads(raw)["result"]["tools"]}
+    check("remote tools/list (write access on) has move_document with path and new_path required",
+          sorted(tools.get("move_document", {}).get("inputSchema", {}).get("required", []))
+          == ["new_path", "path"], f"tool={tools.get('move_document')!r}")
+
+    is_error, text = remote("move_document", {"path": "moves/src.md", "new_path": "moves/dst"})
+    check("remote move_document moves the document",
+          is_error is False and "moves/dst.md" in text and body_of("moves/src.md") is None
+          and body_of("moves/dst.md") == "source\n", f"isError={is_error} text={text!r}")
+    check("remote move_document rewrites inbound links and asset hrefs",
+          body_of("moves/linker.md")
+          == "See [[moves/dst]] and ![f](assets/moves/dst.assets/fig.png)\n",
+          f"body={body_of('moves/linker.md')!r}")
+    status, _, raw = admin.get("/assets/moves/dst.assets/fig.png")
+    check("the attachment moved with the document", status == 200 and raw == b"\x89PNG-move",
+          f"got {status}")
+
+    is_error, text = remote("move_document", {"path": "moves/dst.md", "new_path": "moves/taken.md"})
+    check("remote move_document onto an existing document -> isError, nothing changes",
+          is_error is True and "already exists" in text and body_of("moves/dst.md") == "source\n"
+          and body_of("moves/taken.md") == "occupied\n", f"text={text!r}")
+
+    is_error, text = remote("move_document", {"path": "moves/skill-linked.md",
+                                              "new_path": "x]]\n\nInjected [[y.md"})
+    check("remote move_document of a document a skill links to -> refused, skill untouched",
+          is_error is True and "skill" in text and body_of("moves/skill-linked.md") == "x\n"
+          and body_of("skills/move-guard.md") == "Read [[moves/skill-linked]].\n",
+          f"text={text!r} skill={body_of('skills/move-guard.md')!r}")
+    is_error, text = remote("move_document", {"path": "skills/move-guard.md",
+                                              "new_path": "skills/moved.md"})
+    check("remote move_document of a skill document -> refused",
+          is_error is True and "skill" in text and body_of("skills/move-guard.md") is not None,
+          f"text={text!r}")
+    for bad in ("../escape.md", ".hidden/x.md", "moves/linker.assets/x.md"):
+        is_error, text = remote("move_document", {"path": "moves/dst.md", "new_path": bad})
+        check(f"remote move_document to {bad!r} -> invalid path, nothing moved",
+              is_error is True and text == "invalid path" and body_of("moves/dst.md") == "source\n",
+              f"text={text!r}")
+    check("nothing escaped the vault", not os.path.exists(os.path.join(sandbox, "escape.md")))
+
+    _, _, audit = admin.get_json("/api/admin/mcp-audit-log")
+    rows = [(e.get("toolName"), e.get("path"), e.get("success"), e.get("detail"))
+            for e in (audit or {}).get("entries", []) if e.get("toolName") == "remote:move_document"]
+    check("every remote move_document is audit-logged, successes and refusals",
+          ("remote:move_document", "moves/src.md", True, "moves/dst.md") in rows
+          and sum(1 for r in rows if not r[2]) >= 6, f"rows={rows!r}")
+
+    def stdio(cwd, messages):
+        proc = subprocess.run([mcp_bin], cwd=cwd, capture_output=True, text=True, timeout=30,
+                              input="".join(json.dumps(m) + "\n" for m in messages))
+        return {json.loads(line).get("id"): json.loads(line) for line in proc.stdout.splitlines()}
+
+    list_msg = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+    read_only = stdio(sandbox, [list_msg])
+    names = {t["name"] for t in read_only[1]["result"]["tools"]}
+    check("stdio tools/list without write access has no move_document",
+          names and "move_document" not in names, f"tools={sorted(names)}")
+    replies = stdio(os.path.join(sandbox, "mcp-write"), [
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+            "name": "move_document", "arguments": {"path": "moves/dst.md",
+                                                   "new_path": "moves/stdio-dst.md"}}},
+    ])
+    result = replies.get(2, {}).get("result") or {}
+    check("stdio move_document (write access on) moves the document and its links",
+          result.get("isError") is False and body_of("moves/stdio-dst.md") == "source\n"
+          and "[[moves/stdio-dst]]" in (body_of("moves/linker.md") or ""), f"reply={result!r}")
+
+
 def check_secrets_not_stored(sandbox, secrets, stored_label):
     """No raw credential in the SQLite files: tokens are kept as SHA-256,
     passwords as argon2 hashes."""
@@ -2440,6 +2541,7 @@ def run_checks(sandbox, vault, server_bin):
     run_mcp_skills_checks(admin, anon, csrf, mcp_auth, mcp_bin, sandbox, vault)
     run_mcp_input_checks(anon, admin, csrf, mcp_token, mcp_bin, sandbox)
     run_mcp_attachment_checks(admin, anon, csrf, mcp_auth, mcp_bin, sandbox)
+    run_mcp_move_checks(admin, anon, csrf, mcp_auth, mcp_bin, sandbox)
 
     status, _, body = admin.post_json(
         "/mcp",

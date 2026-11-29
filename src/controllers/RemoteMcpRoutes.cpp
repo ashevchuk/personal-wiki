@@ -16,6 +16,7 @@
 #include <drogon/HttpResponse.h>
 #include <drogon/MultiPart.h>
 
+#include <algorithm>
 #include <cctype>
 #include <filesystem>
 #include <memory>
@@ -364,6 +365,13 @@ Json::Value buildToolsList(bool writeEnabled) {
       props["path"] = stringParam("Vault-relative path of the task document");
       props["occurrence"] = stringParam(mcp::kCompleteTaskOccurrenceDescription);
       tools.append(toolSchema("complete_task", mcp::kCompleteTaskDescription, props, {"path"}));
+    }
+    {
+      Json::Value props;
+      props["path"] = stringParam("Vault-relative path of the document to move");
+      props["new_path"] = stringParam(mcp::kMoveDocumentNewPathDescription);
+      tools.append(
+          toolSchema("move_document", mcp::kMoveDocumentDescription, props, {"path", "new_path"}));
     }
     {
       Json::Value props;
@@ -804,6 +812,52 @@ Json::Value handleCompleteTask(DocumentService& documents, McpAuditLog& auditLog
   }
 }
 
+// Same operation as the web UI's move and the stdio move_document
+// (DocumentService::rename), refused when it would rewrite a skill.
+Json::Value handleMoveDocument(DocumentService& documents, McpAuditLog& auditLog,
+                               const Json::Value& args, const std::string& tokenLabel) {
+  if (!args.isMember("path") || !args["path"].isString() || args["path"].asString().empty()) {
+    return toolTextResult("missing 'path'", true);
+  }
+  const std::string path = args["path"].asString();
+  if (!args.isMember("new_path") || !args["new_path"].isString() ||
+      args["new_path"].asString().empty()) {
+    auditLog.record("remote:move_document", path, false, "missing new_path", tokenLabel);
+    return toolTextResult("missing 'new_path'", true);
+  }
+  const std::string newPath = args["new_path"].asString();
+  try {
+    const auto rewritten = rewritesForModelFacingMove(documents, path, newPath);
+    const auto moved = documents.rename(path, newPath);
+    const auto linkers = std::count_if(rewritten.begin(), rewritten.end(),
+                                       [&](const std::string& p) { return p != path; });
+    auditLog.record("remote:move_document", path, true, moved.path, tokenLabel);
+    return toolTextResult("Moved " + path + " to " + moved.path + "; rewrote links in " +
+                          std::to_string(linkers) + " other document(s)");
+  } catch (const DocumentNotFoundError&) {
+    auditLog.record("remote:move_document", path, false, "document not found", tokenLabel);
+    return toolTextResult("document not found: " + path, true);
+  } catch (const DocumentAlreadyExistsError& e) {
+    auditLog.record("remote:move_document", path, false, "destination exists", tokenLabel);
+    return toolTextResult(e.what(), true);
+  } catch (const SkillDocumentReadOnlyError& e) {
+    auditLog.record("remote:move_document", path, false, e.what(), tokenLabel);
+    return toolTextResult(e.what(), true);
+  } catch (const InvalidDocumentMoveError& e) {
+    auditLog.record("remote:move_document", path, false, e.what(), tokenLabel);
+    return toolTextResult(e.what(), true);
+  } catch (const PathTraversalError&) {
+    auditLog.record("remote:move_document", path, false, "path traversal rejected", tokenLabel);
+    return toolTextResult("invalid path", true);
+  } catch (const std::filesystem::filesystem_error& e) {
+    auditLog.record("remote:move_document", path, false, e.what(), tokenLabel);
+    return toolTextResult("invalid path", true);
+  } catch (const std::exception& e) {
+    auditLog.record("remote:move_document", path, false, e.what(), tokenLabel);
+    return toolTextResult(e.what(), true);
+  }
+}
+
 // content_base64 is the in-memory path for small files. Large files on
 // this HTTP transport cannot use source_path (that would read arbitrary
 // files off the wiki host) — call attach_file_begin, then PUT the raw
@@ -1186,6 +1240,10 @@ void registerRemoteMcpRoutes(HttpAppFramework& app, McpRemoteConfig& remoteConfi
               result = settings.writeEnabled
                            ? handleCompleteTask(documents, auditLog, args, tokenMatch.label)
                            : toolTextResult("write access is disabled for remote MCP", true);
+            } else if (toolName == "move_document") {
+              result = settings.writeEnabled
+                           ? handleMoveDocument(documents, auditLog, args, tokenMatch.label)
+                           : toolTextResult("write access is disabled for remote MCP", true);
             } else if (toolName == "attach_file") {
               result = settings.writeEnabled
                            ? handleAttachFile(documents, attachments, auditLog, args,
@@ -1203,6 +1261,7 @@ void registerRemoteMcpRoutes(HttpAppFramework& app, McpRemoteConfig& remoteConfi
             const bool isWriteTool = toolName == "create_document" ||
                                      toolName == "update_document" ||
                                      toolName == "complete_task" ||
+                                     toolName == "move_document" ||
                                      toolName == "attach_file" ||
                                      toolName == "attach_file_begin";
             if (isWriteTool) {

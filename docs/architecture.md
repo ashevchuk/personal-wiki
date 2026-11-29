@@ -380,7 +380,7 @@ flowchart TB
         r3["PUT /mcp/uploads/{id}"]
         r4["GET /mcp/downloads/{id}"]
     end
-    tools["read: search_documents · get_document · list_tags<br/>list_documents · run_query · get_calendar_events<br/>list_attachments · get_attachment<br/>write: create_document · update_document<br/>attach_file · complete_task"]
+    tools["read: search_documents · get_document · list_tags<br/>list_documents · run_query · get_calendar_events<br/>list_attachments · get_attachment<br/>write: create_document · update_document<br/>attach_file · complete_task · move_document"]
     audit[("mcp_audit_log")]
 
     stdio --> tools

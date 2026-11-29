@@ -135,7 +135,7 @@ arguments; they never make the server fail the request.
 ## Write tools (off by default)
 
 Set `write_access = true` under `[mcp]` in `config.toml`, then restart the
-MCP client (it starts a new `wiki-mcp`), to expose four
+MCP client (it starts a new `wiki-mcp`), to expose five
 more tools:
 
 - **create_document**(path, title?, body?, type?, visibility?, tags?, due?,
@@ -155,6 +155,15 @@ more tools:
   reopen, `update_document` with `done: ""`. Fails on a document that is
   not a task. With `[mcp].scope = "public"`, a private task is reported as
   not found.
+- **move_document**(path, new_path) — moves or renames a document, the
+  same operation as the web UI's move: its `<stem>.assets/` folder moves
+  with it, `[[wiki-link]]`s and attachment links in other documents are
+  rewritten to the new path, and its id and history are kept. `path` must
+  be the document's exact path; `new_path` gets `.md` appended if
+  missing. Fails if a document exists at `new_path`, for a path outside
+  the vault, hidden or inside an `.assets/` folder, and for a skill
+  document or a document a skill links to (see below). With
+  `[mcp].scope = "public"`, a private document is reported as not found.
 - **attach_file**(path, filename?, source_path?, content_base64?) —
   stores the file in the owning document's `<stem>.assets/` folder, like
   the web UI's Attach button (sanitized filename, de-duplicated on
@@ -194,12 +203,15 @@ produce one, `update_document` refuses to touch one, and `attach_file`,
 `attach_file_begin` and the `PUT /mcp/uploads/{id}` follow-up refuse to
 attach to one; the upload re-checks at `PUT` time, so a document that
 became a skill after `attach_file_begin` is refused with `403`. The same
-applies to `create_document` in the remote agent endpoint. Each refusal
-returns `skill documents are read-only over MCP` and is audit-logged as a
+applies to `create_document` in the remote agent endpoint.
+`move_document` refuses to move a skill, and also to move a document a
+skill links to: the move writes the new path into every inbound link, so
+the caller would choose text that lands in the skill. Each refusal
+names skill documents as read-only over MCP and is audit-logged as a
 failure. The web UI (admin session) is the only way to write a skill
 document (`vault::rejectSkillType`, `src/vault/SkillDocuments.h`).
 
-When `write_access` is `false` (the default), the four write tools are
+When `write_access` is `false` (the default), the five write tools are
 absent from `tools/list`.
 
 **Every call through any of these write tools (reads are not) is recorded in the
@@ -329,7 +341,8 @@ managed on the Account page and stored in SQLite, without a restart:
   everyone, as if the routes didn't exist.
 - **Write access** — independent of `[mcp].write_access` above, which
   only controls the local stdio server. Enables `create_document`,
-  `update_document`, `attach_file` and `complete_task` over the network.
+  `update_document`, `attach_file`, `complete_task` and `move_document`
+  over the network.
 
   Remote write access also adds **attach_file_begin**, which isn't
   registered on stdio at all: it returns an `upload_id`, and the client
@@ -398,7 +411,8 @@ text: keep such files out of version control.
 `mcp_audit_log` table the local stdio write tools use** (see "Write
 tools" above), with tool names prefixed `"remote:"`
 (`remote:create_document`, `remote:update_document`,
-`remote:attach_file`, `remote:attach_file_begin`, `remote:complete_task`),
+`remote:attach_file`, `remote:attach_file_begin`, `remote:complete_task`,
+`remote:move_document`),
 with the label of the token that made the call.
 
 The remote endpoint is a single stateless `POST /mcp`: every tool call

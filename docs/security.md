@@ -150,6 +150,8 @@ that app in a same-origin iframe. No CORS headers are sent at all.
 - Download tickets from `get_attachment_begin` are single-use, expire
   after 15 minutes, live only in memory, and pass the IP allowlist; the
   file is always served as an `application/octet-stream` download.
+- `move_document` is refused for a skill document and for a document a
+  skill links to, so a caller-chosen path never lands in a skill's body.
 - MCP attachment reads follow the owning document's visibility and reject
   paths outside a co-located `.assets/` folder or with a hidden segment.
   The stdio `dest_path` creates a new file only (`O_EXCL`, no symlink

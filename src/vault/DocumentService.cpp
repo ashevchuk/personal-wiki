@@ -76,6 +76,12 @@ std::string rewriteAssetHrefs(std::string body, const std::string& oldPath,
   return body;
 }
 
+std::string rewriteBodyForRename(const std::string& body, const std::string& oldPath,
+                                 const std::string& newPath, bool isRenamedDoc) {
+  return rewriteAssetHrefs(util::rewriteWikiLinkTargets(body, oldPath, newPath), oldPath,
+                           newPath, isRenamedDoc);
+}
+
 }  // namespace
 
 DocumentRecord DocumentService::get(const std::string& relativePath) const {
@@ -212,9 +218,7 @@ DocumentRecord DocumentService::rename(const std::string& oldRelativePathIn,
     }
 
     const bool self = (path == newPath);
-    std::string rewritten =
-        util::rewriteWikiLinkTargets(rec.body, oldPath, newPath);
-    rewritten = rewriteAssetHrefs(std::move(rewritten), oldPath, newPath, self);
+    const std::string rewritten = rewriteBodyForRename(rec.body, oldPath, newPath, self);
     if (rewritten == rec.body) {
       if (self) {
         // Path column already updated by repathOne; FTS/links don't
@@ -267,6 +271,30 @@ DocumentRecord DocumentService::rename(const std::string& oldRelativePathIn,
   }
 
   return get(newPath);
+}
+
+std::vector<std::string> DocumentService::documentsRewrittenByRename(
+    const std::string& oldRelativePathIn, const std::string& newRelativePathIn) const {
+  const std::string oldPath = ensureMarkdownExtension(oldRelativePathIn);
+  const std::string newPath = ensureMarkdownExtension(newRelativePathIn);
+  std::vector<std::string> out;
+  if (oldPath.empty() || newPath.empty() || oldPath == newPath) return out;
+  for (const auto& path : indexUpdater_.allIndexedPaths()) {
+    DocumentRecord rec;
+    try {
+      rec = get(path);
+    } catch (const DocumentNotFoundError&) {
+      continue;
+    } catch (const std::filesystem::filesystem_error&) {
+      continue;
+    } catch (const PathTraversalError&) {
+      continue;
+    }
+    if (rewriteBodyForRename(rec.body, oldPath, newPath, path == oldPath) != rec.body) {
+      out.push_back(path);
+    }
+  }
+  return out;
 }
 
 std::string DocumentService::idToWrite(const std::string& existingId,

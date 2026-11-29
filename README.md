@@ -157,7 +157,8 @@ build, Claude Desktop's `claude_desktop_config.json`:
 `wiki-server` at least once first. Read tools: `search_documents`, `get_document` (with outgoing links and
 backlinks), `list_tags`, `list_documents`, `run_query`,
 `get_calendar_events`, `list_attachments`, `get_attachment`. Write tools, enabled by `[mcp].write_access`:
-`create_document`, `update_document`, `attach_file`, `complete_task`.
+`create_document`, `update_document`, `attach_file`, `complete_task`,
+`move_document`.
 
 For network access, enable Remote MCP on the Account page. Details:
 [`docs/mcp.md`](docs/mcp.md).

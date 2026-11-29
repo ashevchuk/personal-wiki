@@ -103,7 +103,8 @@ code is built, just what you'll notice as someone using or running it.
 - **Documents with `type: skill` can't be written through MCP at all**,
   even with write access on: no MCP tool (stdio or remote) and no remote
   agent call can create one, edit one, change a document's type to
-  `skill`, or attach a file to one. The type is matched ignoring case
+  `skill`, attach a file to one, or move one. Moving a document that a
+  skill links to is refused too, since the move would rewrite that link. The type is matched ignoring case
   and surrounding spaces. Skill documents are edited in the web UI only.
 - **A `description` written by hand as a YAML map or list is kept as is**
   when a save leaves the Description field empty; the app cannot show or

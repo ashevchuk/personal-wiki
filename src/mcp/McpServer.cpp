@@ -933,6 +933,62 @@ tool_handler makeCompleteTaskHandler(vault::DocumentService& documents,
   };
 }
 
+// DocumentService::rename: the .assets/ folder moves along, inbound
+// [[wiki-link]]s and asset hrefs are rewritten. A private document outside
+// a "public"-scope server is reported as not found, as get_document would.
+tool_handler makeMoveDocumentHandler(vault::DocumentService& documents,
+                                     index::McpAuditLog& auditLog,
+                                     LazyEmbeddingProvider& lazyProvider, bool includePrivate) {
+  return [&documents, &auditLog, &lazyProvider, includePrivate](const json& params) -> json {
+    if (!params.contains("path") || !params["path"].is_string() ||
+        params["path"].get<std::string>().empty()) {
+      throw mcp_exception(error_code::invalid_params, "missing 'path'");
+    }
+    const std::string path = params["path"].get<std::string>();
+    if (!params.contains("new_path") || !params["new_path"].is_string() ||
+        params["new_path"].get<std::string>().empty()) {
+      auditLog.record("move_document", path, false, "missing new_path");
+      throw mcp_exception(error_code::invalid_params, "missing 'new_path'");
+    }
+    const std::string newPath = params["new_path"].get<std::string>();
+    lazyProvider.ensureLoaded();
+
+    try {
+      if (!includePrivate && documents.get(path).frontMatter.visibility != "public") {
+        throw vault::DocumentNotFoundError(path);
+      }
+      const auto rewritten = vault::rewritesForModelFacingMove(documents, path, newPath);
+      const auto moved = documents.rename(path, newPath);
+      const auto linkers = std::count_if(rewritten.begin(), rewritten.end(),
+                                         [&](const std::string& p) { return p != path; });
+      auditLog.record("move_document", path, true, moved.path);
+      return textContent("Moved " + path + " to " + moved.path + "; rewrote links in " +
+                         std::to_string(linkers) + " other document(s)");
+    } catch (const vault::DocumentNotFoundError&) {
+      auditLog.record("move_document", path, false, "document not found");
+      throw mcp_exception(error_code::invalid_params, "document not found: " + path);
+    } catch (const vault::DocumentAlreadyExistsError& e) {
+      auditLog.record("move_document", path, false, "destination exists");
+      throw mcp_exception(error_code::invalid_params, e.what());
+    } catch (const vault::SkillDocumentReadOnlyError& e) {
+      auditLog.record("move_document", path, false, e.what());
+      throw mcp_exception(error_code::invalid_params, e.what());
+    } catch (const vault::InvalidDocumentMoveError& e) {
+      auditLog.record("move_document", path, false, e.what());
+      throw mcp_exception(error_code::invalid_params, e.what());
+    } catch (const vault::PathTraversalError&) {
+      auditLog.record("move_document", path, false, "path traversal rejected");
+      throw mcp_exception(error_code::invalid_params, "invalid path");
+    } catch (const std::filesystem::filesystem_error& e) {
+      auditLog.record("move_document", path, false, e.what());
+      throw mcp_exception(error_code::invalid_params, "invalid path");
+    } catch (const std::exception& e) {
+      auditLog.record("move_document", path, false, e.what());
+      throw mcp_exception(error_code::internal_error, e.what());
+    }
+  };
+}
+
 // content_base64 is the in-memory path for small files (screenshots,
 // snippets). A 120 MiB PDF cannot travel this way — the model would have
 // to emit ~160 MiB of JSON, and decoding it would allocate a matching
@@ -1226,6 +1282,15 @@ void runServer(const std::string& serverName, const std::string& serverVersion,
             .build();
     srv.register_tool(completeTaskTool,
                        makeCompleteTaskHandler(documents, auditLog, includePrivate));
+
+    tool moveDocumentTool =
+        tool_builder("move_document")
+            .with_description(mcp::kMoveDocumentDescription)
+            .with_string_param("path", "Vault-relative path of the document to move", true)
+            .with_string_param("new_path", mcp::kMoveDocumentNewPathDescription, true)
+            .build();
+    srv.register_tool(moveDocumentTool,
+                       makeMoveDocumentHandler(documents, auditLog, lazyProvider, includePrivate));
 
     tool attachFileTool =
         tool_builder("attach_file")

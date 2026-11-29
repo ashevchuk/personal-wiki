@@ -17,6 +17,10 @@ binaries — check a running/built copy with `wiki-server --version` or
   lists a document's attachments.
 - stdio MCP: `get_attachment` with `dest_path` copies a file of any size
   to a new local file without passing it through the model.
+- MCP: `move_document` moves or renames a document with its attachments
+  and rewrites inbound links, like the web UI's move (stdio and remote,
+  write access required). It refuses to move a skill document or a
+  document a skill links to.
 - Remote MCP: `get_attachment_begin` returns a single-use download id for
   `GET /mcp/downloads/{id}`, which serves the file without the Bearer
   token for 15 minutes.

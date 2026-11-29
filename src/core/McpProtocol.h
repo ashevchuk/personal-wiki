@@ -110,6 +110,13 @@ inline constexpr const char* kCompleteTaskDescription =
     "or every occurrence through `occurrence` when given; it never reopens anything. Use "
     "run_query with \"tasks: overdue\" or \"tasks: open\" to find tasks, and "
     "update_document with done \"\" to reopen one.";
+inline constexpr const char* kMoveDocumentDescription =
+    "Move or rename a document. Its attachments move with it, and [[wiki-link]]s and "
+    "attachment links in other documents are rewritten to the new path; its id and "
+    "history are kept. Fails if a document exists at new_path, and for a skill document "
+    "or a document a skill links to.";
+inline constexpr const char* kMoveDocumentNewPathDescription =
+    "New vault-relative path, e.g. \"archive/foo.md\" (the .md suffix is optional)";
 inline constexpr const char* kCompleteTaskOccurrenceDescription =
     "Recurring tasks: close every occurrence through this date, YYYY-MM-DD (omit to close "
     "just the earliest open one)";

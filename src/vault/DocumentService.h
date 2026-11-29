@@ -117,6 +117,12 @@ class DocumentService {
   DocumentRecord rename(const std::string& oldRelativePath,
                         const std::string& newRelativePath);
 
+  // Indexed documents whose body rename(oldRelativePath, newRelativePath)
+  // would rewrite, by their current path (the moved document under its old
+  // path). Same path normalization as rename(); empty for a same-path move.
+  std::vector<std::string> documentsRewrittenByRename(const std::string& oldRelativePath,
+                                                      const std::string& newRelativePath) const;
+
   // Moves the document to .trash/ and removes it from the index. Throws
   // DocumentNotFoundError if it doesn't exist.
   void softDelete(const std::string& relativePath);

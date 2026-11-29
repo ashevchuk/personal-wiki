@@ -5,6 +5,7 @@
 #include "vault/DocumentService.h"
 
 #include "vault/PathGuard.h"
+#include "vault/SkillDocuments.h"
 
 #include <catch2/catch_test_macros.hpp>
 #include <yaml-cpp/yaml.h>
@@ -710,4 +711,71 @@ TEST_CASE("completeTask: rejects non-tasks, bad dates, and missing documents",
   REQUIRE(f.done("t.md").empty());
 
   REQUIRE_THROWS_AS(f.svc.completeTask("missing.md"), vault::DocumentNotFoundError);
+}
+
+TEST_CASE("DocumentService::documentsRewrittenByRename lists exactly the bodies rename rewrites",
+          "[DocumentService]") {
+  TempEnv env;
+  index::Database db(env.dbPath());
+  db.migrate();
+  index::IndexUpdater indexUpdater(db);
+  index::SnapshotStore snapshots(db);
+  vault::VaultRepository repo(env.vaultRoot());
+  vault::DocumentService svc(repo, indexUpdater, snapshots);
+
+  const auto create = [&](const std::string& path, const std::string& body) {
+    vault::DocumentInput input;
+    input.title = path;
+    input.body = body;
+    svc.create(path, input);
+  };
+  create("notes/foo.md", "plain body\n");
+  create("notes/wiki.md", "See [[notes/foo]].\n");
+  create("notes/asset.md", "![x](assets/notes/foo.assets/a.png)\n");
+  create("notes/other.md", "See [[notes/food]].\n");
+
+  auto rewritten = svc.documentsRewrittenByRename("notes/foo.md", "archive/foo");
+  std::sort(rewritten.begin(), rewritten.end());
+  REQUIRE(rewritten == std::vector<std::string>{"notes/asset.md", "notes/wiki.md"});
+  REQUIRE(svc.documentsRewrittenByRename("notes/foo.md", "notes/foo").empty());
+
+  svc.rename("notes/foo.md", "archive/foo");
+  REQUIRE(svc.get("notes/wiki.md").body == "See [[archive/foo]].\n");
+  REQUIRE(svc.get("notes/other.md").body == "See [[notes/food]].\n");
+}
+
+TEST_CASE("rewritesForModelFacingMove refuses a move that would touch a skill",
+          "[DocumentService][SkillDocuments]") {
+  TempEnv env;
+  index::Database db(env.dbPath());
+  db.migrate();
+  index::IndexUpdater indexUpdater(db);
+  index::SnapshotStore snapshots(db);
+  vault::VaultRepository repo(env.vaultRoot());
+  vault::DocumentService svc(repo, indexUpdater, snapshots);
+
+  const auto create = [&](const std::string& path, const std::string& type,
+                          const std::string& body) {
+    vault::DocumentInput input;
+    input.title = path;
+    input.type = type;
+    input.body = body;
+    svc.create(path, input);
+  };
+  create("notes/plain.md", "note", "x\n");
+  create("notes/linked.md", "note", "x\n");
+  create("notes/linker.md", "note", "See [[notes/plain]].\n");
+  create("skills/deploy.md", "Skill", "Read [[notes/linked]].\n");
+
+  const auto ok = vault::rewritesForModelFacingMove(svc, "notes/plain.md", "archive/plain.md");
+  REQUIRE(ok == std::vector<std::string>{"notes/linker.md"});
+
+  REQUIRE_THROWS_AS(
+      vault::rewritesForModelFacingMove(svc, "notes/linked.md", "x]]\n\nInjected [[y.md"),
+      vault::SkillDocumentReadOnlyError);
+  REQUIRE_THROWS_AS(vault::rewritesForModelFacingMove(svc, "skills/deploy.md", "skills/d2.md"),
+                    vault::SkillDocumentReadOnlyError);
+  REQUIRE_THROWS_AS(vault::rewritesForModelFacingMove(svc, "notes/missing.md", "notes/m2.md"),
+                    vault::DocumentNotFoundError);
+  REQUIRE(svc.get("skills/deploy.md").body == "Read [[notes/linked]].\n");
 }
