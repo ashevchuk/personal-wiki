@@ -106,94 +106,55 @@ write_access = false
 # inline_safe_extensions = ["png", "jpg", "jpeg", "gif", "webp", "pdf", "txt", "md", "mp3", "mp4", "webm", "csv", "json", "ogg", "wav"]
 
 [embeddings]
-# Semantic search — see docs/embeddings.md. Both "local" (llama.cpp) and
-# "cloud" (OpenAI-compatible embeddings API: OpenAI itself, or any
-# server that speaks POST /v1/embeddings) are fully implemented, but
-# each requires the binary to actually be built with the matching
-# -DWIKI_ENABLE_LOCAL_EMBEDDINGS/-DWIKI_ENABLE_CLOUD_EMBEDDINGS flag — a
-# provider that's set but not compiled in fails loudly at startup rather
-# than silently falling back. Leave this whole section out entirely (as
-# commented below) for the same effect as "none" — FTS5-only search, no
-# different from today.
+# Semantic search, see docs/embeddings.md. "local" (llama.cpp) and "cloud"
+# (OpenAI-compatible POST {api_base}/embeddings) need a binary built with
+# -DWIKI_ENABLE_LOCAL_EMBEDDINGS / -DWIKI_ENABLE_CLOUD_EMBEDDINGS (both ON
+# by default); a provider that isn't compiled in fails at startup. Leaving
+# this section out is the same as "none": full-text search only.
 #
 # provider = "none"   # "none" | "local" | "cloud"
 #
-# Local only — path to a GGUF model file (requires a binary built with
-# -DWIKI_ENABLE_LOCAL_EMBEDDINGS=ON).
+# Local only: path to a GGUF model file.
 # model_path = "/opt/wiki/models/embedding-model.gguf"
 #
-# Cloud — OpenAI-compatible POST {api_base}/embeddings. Defaults (when
-# these lines stay commented) match OpenAI itself: api.openai.com/v1,
-# text-embedding-3-small, 1536-dim. Point api_base at any server that
-# speaks that JSON shape (Ollama, LM Studio, Together, vLLM, …).
-# api_key_env is the NAME of an environment variable holding the API
-# key, NOT the key itself (requires -DWIKI_ENABLE_CLOUD_EMBEDDINGS=ON).
-# Set that environment variable via systemd/wiki.env (see
-# systemd/wiki.env.example), never inline here — config.toml is plain
-# text and sometimes ends up pasted into an issue or a screenshot.
-# Leave api_key_env unset for a local server that doesn't authenticate.
+# Cloud: the defaults are OpenAI's (api.openai.com/v1,
+# text-embedding-3-small, 1536 dimensions); any server with the same JSON
+# shape works (Ollama, LM Studio, Together, vLLM, ...). api_key_env is the
+# NAME of an environment variable holding the key, set via
+# /etc/opt/wiki/wiki.env (systemd/wiki.env.example), never the key itself.
+# Leave it unset for a local server without authentication.
 # api_key_env = "WIKI_EMBEDDINGS_API_KEY"
 # api_base = "https://api.openai.com/v1"
 # model = "text-embedding-3-small"
 # dimensions = 1536
 #
-# Local only — prepended to a search QUERY (never to a document) before
-# embedding it. Matters a lot for result relevance: many small local
-# retrieval models, bge-small-en-v1.5 included, are trained with an
-# instruction prefix on the query side only. bge-small-en-v1.5's own
-# model card recommends the exact string below. Leaving this unset (the
-# default) means a bare query embeds the same way a document does, which
-# measurably weakens how well genuinely relevant results separate from
-# irrelevant ones — see docs/embeddings.md's "hybrid search relevance"
-# writeup for the measured before/after numbers.
+# Local only: prepended to search queries, never to documents. Many small
+# retrieval models (bge-small-en-v1.5 included) expect an instruction
+# prefix on queries; the value below is the one from bge-small-en-v1.5's
+# model card. Without it, relevant and irrelevant results separate less.
 # query_prefix = "Represent this sentence for searching relevant passages: "
 #
-# Local only — CPU threads for embedding documents and for embedding
-# search queries. They run in separate llama contexts, so a search never
-# waits for a document being embedded, but both compete for the same
-# cores. 0 (the default) keeps llama.cpp's own default of 4 each. On a
-# small board whose cores are shared with other services, keep
-# threads + query_threads at or below the core count.
+# Local only: CPU threads for embedding documents and search queries. They
+# use separate llama contexts, so searches don't wait for documents, but
+# share the cores. 0 keeps llama.cpp's default of 4 each. On a small board
+# shared with other services, keep threads + query_threads <= core count.
 # threads = 0
 # query_threads = 0
 #
-# Local/cloud — the maximum cosine DISTANCE (0 = identical, 2 = opposite)
-# a document may have from the query before hybrid search lets it count
-# as a semantic match at all. Without this, a small vault's "nearest
-# neighbors" is effectively the WHOLE vault ranked by a distance that's
-# often just noise for an unrelated document — a one-word query would
-# return totally unrelated documents alongside the
-# actually-relevant results. 0.5 (the default, used even if this line is
-# left commented out) was chosen empirically against real
-# bge-small-en-v1.5 measurements, not guessed — tune it if a different
-# model gives a different useful range.
+# Maximum cosine distance (0 = identical, 2 = opposite) for a document to
+# count as a semantic match. Without a cutoff, every document on a small
+# vault is a "nearest neighbour". 0.5 suits bge-small-en-v1.5; tune it for
+# other models.
 # max_distance = 0.5
 #
-# Local/cloud — a document whose title+body combined has FEWER
-# whitespace-separated words than this never gets a real embed() call at
-# all. Distance thresholds alone can't fix a document whose OWN vector
-# doesn't carry a strong enough semantic signal — a near-empty document
-# (a title plus just an image link, no real prose) can measure BELOW
-# max_distance for several genuinely unrelated queries, flooding
-# results regardless of the threshold above. 6 (the default,
-# used even if this line is left commented out) was chosen to exclude
-# that exact real measured stub page (4 words) while keeping short-but-
-# real content eligible — see docs/embeddings.md.
+# Documents with fewer words than this (title + body) are not embedded:
+# a near-empty page produces a vector close to many unrelated queries.
 # min_content_words = 6
 #
-# Local/cloud — a hard cap on how many of the nearest neighbors are even
-# allowed into the semantic candidate list, on TOP of max_distance above,
-# not instead of it. Without this, a MULTI-word query's embedding can sit
-# at a uniformly "blurry" distance from many unrelated documents at once
-# on a small vault — each individually still under max_distance — and
-# hybrid search's rank-fusion step has no way to reject a candidate once
-# it's in the list, only rank it. Found live re-checking the max_distance
-# fix above against more real production queries: several genuinely
-# unrelated documents (a networking note, a C++ note, a systemd note) all
-# measured just under the 0.5 cutoff for one multi-word query, flooding
-# results despite the cutoff working exactly as designed. 5 (the default,
-# used even if this line is left commented out) was chosen against the
-# same real bge-small-en-v1.5 measurements — see docs/embeddings.md.
+# Maximum number of semantic candidates per search, on top of
+# max_distance. A multi-word query can sit just under the cutoff for many
+# unrelated documents at once, and rank fusion cannot reject a candidate
+# once admitted.
 # semantic_top_k = 5
 
 [llm]
