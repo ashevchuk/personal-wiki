@@ -8,6 +8,8 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-11-29
+
 ### Added
 
 - Tasks: a document with `type: task` can be marked done through a new
@@ -27,6 +29,15 @@ binaries — check a running/built copy with `wiki-server --version` or
 - `POST /api/documents/{path}/complete`; `GET /api/calendar` events carry
   `kind` and `status`; `GET /api/documents/{path}` includes a computed
   `task` object for tasks.
+- `docs/tasks.md`: a guide to working with tasks in the web UI, query
+  blocks and over MCP.
+
+### Changed
+
+- The editor's document properties (path, title, type, tags, visibility,
+  schedule, description, attached files) moved from above the editor to a
+  side panel next to it; on a narrow screen the panel sits above the
+  editor.
 
 ### Fixed
 
