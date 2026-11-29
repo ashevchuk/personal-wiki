@@ -8,26 +8,7 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
-### Fixed
-
-- Moving a document corrupted attachment links: a new path containing the
-  old one (`notes/foo` → `archive/notes/foo`) produced
-  `assets/archive/archive/notes/foo.assets/…`, and links to another
-  document's attachments with a similar path (`subnotes/foo.assets/…`)
-  were rewritten too. Link destinations are now matched by path prefix in
-  a single pass.
-- A document or folder move now also rewrites markdown links to the moved
-  documents (`d/…`, `/d/…`, vault-relative `….md`), reference definitions
-  and, for a folder, `folder:` lines in query blocks; percent-encoded links
-  stay encoded.
-- `[[wiki-links]]` and links inside fenced code blocks and inline code are
-  no longer rewritten by a move, rendered as links or counted as
-  backlinks, and served skills keep links inside code as written.
-- Creating a skill, changing a document's type to `skill`, or moving a
-  skill to a file name another skill already uses, or one that gives no
-  valid skill name, silently stopped serving the skill(s); these are now
-  refused with the reason (web UI, API and MCP). A move that changes a
-  skill's name reports it (`move_document` result, web UI notice).
+## [0.18.0] - 2026-11-29
 
 ### Added
 
@@ -52,6 +33,27 @@ binaries — check a running/built copy with `wiki-server --version` or
 - Remote MCP: `get_attachment_begin` returns a single-use download id for
   `GET /mcp/downloads/{id}`, which serves the file without the Bearer
   token for 15 minutes.
+
+### Fixed
+
+- Moving a document corrupted attachment links: a new path containing the
+  old one (`notes/foo` → `archive/notes/foo`) produced
+  `assets/archive/archive/notes/foo.assets/…`, and links to another
+  document's attachments with a similar path (`subnotes/foo.assets/…`)
+  were rewritten too. Link destinations are now matched by path prefix in
+  a single pass.
+- A document or folder move now also rewrites markdown links to the moved
+  documents (`d/…`, `/d/…`, vault-relative `….md`), reference definitions
+  and, for a folder, `folder:` lines in query blocks; percent-encoded links
+  stay encoded.
+- `[[wiki-links]]` and links inside fenced code blocks and inline code are
+  no longer rewritten by a move, rendered as links or counted as
+  backlinks, and served skills keep links inside code as written.
+- Creating a skill, changing a document's type to `skill`, or moving a
+  skill to a file name another skill already uses, or one that gives no
+  valid skill name, silently stopped serving the skill(s); these are now
+  refused with the reason (web UI, API and MCP). A move that changes a
+  skill's name reports it (`move_document` result, web UI notice).
 
 ## [0.17.1] - 2026-11-29
 
