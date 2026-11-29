@@ -43,8 +43,7 @@ model = "claude-sonnet-4-6"
   to keep the built-in prompt (`src/llm/AgentRuntime.cpp`).
 - `chat_system_prompt` is the equivalent setting for the sidebar Chat
   panel (vault Q&A — it never writes to the editor). It's kept separate
-  from `system_prompt` because Draft and Chat are genuinely different
-  jobs. Leaving it empty keeps the compiled Chat default.
+  from `system_prompt`. Leaving it empty keeps the compiled Chat default.
 
 Restart `wiki-server` after changing any of this.
 
@@ -73,32 +72,17 @@ paragraph" or "fix the examples" should use `append_to_draft`,
 `insert_in_draft`, or `replace_in_draft` instead, so the rest of the
 editor is left untouched.
 
-### How Draft tracks your selection and caret
+### Selection and caret
 
-If the WYSIWYG/markdown selection is non-empty when you open Draft, the
-snapshot sent to the model includes it, and `replace_in_draft` can then
-omit `find` entirely (the selection itself is the target). The visible
-editor highlight disappears once the Draft panel takes focus — to work
-around that, the panel stashes the last non-empty selection (shown as a
-small chip in the UI) from the moment you click into Draft or the panel,
-just before that focus change happens. Clicking Clear drops that chip and
-collapses the highlight in the editor, so simply focusing the prompt box
-doesn't recapture the old selection; selecting text again in the editor
-restores the chip.
+Text selected in the editor when you open Draft becomes the target of
+`replace_in_draft`, so the model doesn't need to quote it. The editor loses
+its highlight and caret once the panel takes focus, so the panel keeps the
+last selection, or the caret position (**Insert at caret**), as a chip;
+`insert_in_draft` inserts there. **Clear** drops the chip; selecting text
+again brings it back.
 
-The caret position has the same problem — it also disappears once Toast
-UI loses focus. The same chip mechanism shows **Insert at caret** for
-that case, and Clear drops it the same way. The actual insert point is
-read from Toast UI's own markdown/WYSIWYG model at the moment just before
-that focus change, not from `window.getSelection()` (which would jump
-back to the start of the document). `insert_in_draft` uses this stashed
-position so "insert here" still means the place you actually clicked.
-
-A follow-up message always sends the full document body for tool
-execution. When there's an active selection, though, the **model's own
-prompt** only receives an excerpt around that span (plus the selection
-itself), not the whole note — keeping the context the model reasons
-over small and relevant.
+Tools always run against the full document. With a selection, the model's
+prompt receives only an excerpt around it.
 
 ### Applying a draft
 
@@ -135,13 +119,9 @@ the edit page drops the session entirely.
 
 ### Streaming
 
-The panel streams the model's reply as it's generated, rather than
-waiting for the whole response. If the stream can't start for some
-reason, the UI falls back to polling every 400ms. Tool JSON itself is
-never streamed into the editor — `propose_draft` and the surgical edit
-tools only apply once the tool call has actually finished. If
-`wiki-server` sits behind nginx in production, leave `X-Accel-Buffering: no`
-alone — the app sets it itself so the proxy doesn't buffer the stream.
+The panel streams the model's reply as it's generated (SSE, with polling
+as a fallback). Editor changes apply only once a tool call has finished.
+The stream sends `X-Accel-Buffering: no`, so nginx doesn't buffer it.
 
 ### Session lifetime
 
@@ -177,13 +157,11 @@ flag controls whether the sidebar Chat icon is shown.
 
 This is a floating panel available on every shell page, opened from a
 sidebar icon that only appears when `agentEnabled` is true (admin +
-`[llm]` configured). It uses the same `CloudChatClient`, SSE streaming,
-and Stop behavior as Draft, but only gets the read-only vault tools:
-`search_documents`, `get_document`, `get_current_view`, `list_tags`,
-`list_types`, `list_documents`, `run_query_block`,
-`list_document_history`, and `diff_document_history`. `propose_draft` and
-the surgical edit tools are never offered here, and `executeTool`
-actively rejects them if the model tries to call one anyway.
+`[llm]` configured). Streaming and Stop work as in Draft, but Chat gets
+only the read-only vault tools: `search_documents`, `get_document`,
+`get_current_view`, `list_tags`, `list_types`, `list_documents`,
+`run_query_block`, `list_document_history`, and `diff_document_history`.
+The editing tools are neither offered nor executed.
 
 Every chat turn includes the wiki page currently open in the browser
 (`view: {page, path, title}` — a document, folder, search, graph, or
@@ -196,10 +174,8 @@ The conversation log itself still shows only your actual question, not
 the view JSON that was sent alongside it.
 
 `POST /api/agent/sessions` with `{kind:"chat", instruction}` starts a
-chat session (`startChat`). Follow-up messages go to the same
-`.../messages` route, and the server dispatches to `sendChat` based on
-the session's own recorded kind. Audit rows for chat use a `chat:`
-prefix — the Account page lists them separately from both `compose:` and
+chat session; follow-up messages go to the same `.../messages` route.
+Audit rows for chat use a `chat:` prefix — the Account page lists them separately from both `compose:` and
 Remote MCP activity.
 
 ### Chat history and session storage
@@ -212,8 +188,7 @@ still there next time; a Draft session, by contrast, is tied to the one
 edit page it was opened from and does get cleared when you leave that
 page. A new chat's title defaults to its first instruction, truncated.
 
-Only one session can be `running` at a time, since they share one
-`ChatClient`. Draft and Chat sessions can both exist in memory
+Only one session can be `running` at a time. Draft and Chat sessions can both exist in memory
 simultaneously; sending a message while the other is still working
 returns `409`.
 
@@ -224,11 +199,8 @@ Wiki-links that appear in a model's answer render as clickable
 ## Wiki-links in the editor
 
 The model writes normal `[[vault/relative/path.md]]` or
-`[[path.md|Label]]` wiki-link syntax, and it round-trips correctly
-through the WYSIWYG editor like any link you'd type yourself — this
-needed some internal translation under the hood to work around the
-editor's own markdown writer, but there's nothing you need to do
-differently. Fenced code blocks (including ` ```mermaid ` ones) are left
+`[[path.md|Label]]` wiki-link syntax, and it round-trips through the
+WYSIWYG editor like any link you'd type yourself. Fenced code blocks (including ` ```mermaid ` ones) are left
 untouched by this, so a code sample that happens to mention
 `[[wiki-links]]` as literal text is never rewritten.
 

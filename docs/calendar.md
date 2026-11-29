@@ -8,24 +8,17 @@ a document with `due` set, the same way a bookmark is just a document with
 
 ## Setting a due date
 
-The edit form has three extra fields, right under Title/Tags:
+In the editor's properties panel, **Calendar event** opens a picker:
 
-- **Due** — a plain date picker. Clearing it removes the document from the
-  calendar entirely.
-- **Time** — optional. Leave it blank for an all-day event, or set it for a
-  specific time (e.g. "16:00 Meeting with Google" rather than just
-  "sometime on the 5th"). This is stored as part of `due` itself
-  (`due: 2026-10-05T16:00`), not as a separate field. A bare
-  `due: 2026-10-05` with no `T` is the all-day case — the same shape every
-  document saved before this field existed already has.
-- **Repeats** — a dropdown with the four common frequencies, plus
-  "Custom…" for the full syntax below when the dropdown isn't enough. It
-  has no effect without a due date set; a repeat rule with no due date is
-  just inert, not an error.
+- **Date**. Clearing it removes the document from the calendar.
+- **All day**, or a time (e.g. 16:00). The time is part of `due`
+  (`due: 2026-10-05T16:00`); a bare `due: 2026-10-05` is all-day.
+- **Repeats**: does not repeat, daily, weekly, monthly or yearly, with an
+  interval and an end (forever, until a date, or after N occurrences).
+  A repeat rule without a date has no effect.
 
-All of this round-trips through front matter as plain text
-(`due: 2026-10-05T16:00`, `recur: weekly`), so hand-editing the file
-directly works exactly the same as using the form.
+Both are plain front-matter text (`due: 2026-10-05T16:00`,
+`recur: weekly`), so editing the file by hand works the same.
 
 ## Recurrence rules
 
@@ -84,20 +77,13 @@ There's no separate "calendar" entity to create. "Multiple calendars" is
 just the same tag/folder filtering every other list in this app already
 uses: keep work and personal events apart with `tag: work`/`tag: personal`,
 or by folder (`calendars/work/`, `calendars/personal/`), and scope a view
-to just one with `folder=`/`tag=` on `GET /api/calendar`. The month-grid
-page itself currently shows everything visible to the viewer — a
-folder/tag picker on that page would be a reasonable follow-up, but it
-isn't built yet.
+to just one with `folder=`/`tag=` on `GET /api/calendar`. The `/calendar`
+page shows everything.
 
 ## Visibility
 
-The calendar is admin-only, full stop — it does *not* follow the
-fail-safe-private-per-document rule the rest of the app uses (search, nav,
-query blocks), where a public document stays visible to anonymous callers
-and only private ones are held back. The reasoning: the calendar is the
-admin's actual schedule, and even a *public* document's due date going
-through `/api/calendar` would reveal when things on it happen — not just
-that the document itself is public.
+The calendar is admin-only, even for public documents: a schedule reveals
+when things happen, which a public document's own page does not.
 
 In practice: `GET /api/calendar` returns a plain `401` to an
 unauthenticated caller, never a filtered or partial event list. The
@@ -136,11 +122,7 @@ to keep its current value, or pass `""` to clear it. `complete_task(path,
 occurrence?)` does what the Done button does. `get_document` prints a
 document's `Due`, `Repeats`, `Done` and, for a task, `Status` lines.
 
-`get_calendar_events(start, end, folder?, tags?)` is a dedicated read
-tool, available over stdio, remote HTTP, and the in-app Draft/Chat agent —
-all three go through the same `CalendarQueries::eventsBetween` engine that
-`/calendar` and `GET /api/calendar` use. That means an agent asked "what's
-due today" can call this directly, instead of reading documents one at a
-time and parsing front matter itself. Recurring series come back already
-expanded into concrete per-day occurrences, exactly like the HTTP API. See
+`get_calendar_events(start, end, folder?, tags?)` (stdio, remote HTTP and
+the Draft/Chat agent) returns the same occurrences as `GET /api/calendar`,
+with recurring series expanded. See
 [`docs/mcp.md`](mcp.md)'s tool list for the full parameter shape.

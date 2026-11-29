@@ -14,11 +14,8 @@ docker compose exec wiki wiki-server --create-admin   # interactive, one time
 ```
 
 `http://localhost:8080` should now answer. `./vault_data` on the host is
-bind-mounted into the container at `/data/vault` — the same principle as
-every other deployment path in this repo: the markdown files are the
-source of truth, meant to stay directly reachable (browsable, `git`-able,
-restic/rsync-able) from outside the container, not locked inside a
-Docker-only volume.
+bind-mounted at `/data/vault`, so the markdown files stay reachable from
+the host (editor, `git`, backups).
 
 Without compose:
 
@@ -41,27 +38,15 @@ in `docker/config.docker.toml`.
 
 ## What's actually in the image
 
-It's a two-stage build (`Dockerfile`). A `debian:bookworm-slim` builder
-stage runs the exact same `cmake`/vcpkg/`ctest` sequence documented in the
-main [`README`](../README.md#quick-start) — including the full `ctest`
-security suite; the build fails outright if it doesn't pass. That stage
-then runs `cmake --install` into a second, minimal
-`debian:bookworm-slim` runtime stage. vcpkg's Linux triplets are static by
-default, so the compiled binaries carry almost no dynamic dependencies
-beyond glibc itself (confirmed with `ldd` — see
-[`CLAUDE.md`](../CLAUDE.md)), which means the runtime image doesn't
-need a copy of the build toolchain sitting around.
+A two-stage build (`Dockerfile`). A `debian:bookworm-slim` builder stage
+runs the [README](../README.md#quick-start) build including `ctest`; the
+image build fails if the tests fail. `cmake --install` then goes into a
+minimal `debian:bookworm-slim` runtime stage. vcpkg's Linux triplets are
+static, so the binaries need little beyond glibc.
 
-One deliberate trick: the image copies in just `vcpkg.json` before the
-rest of the source, as its own Docker layer. That's a layer-caching
-optimization — editing a `.cpp` file and rebuilding the image does
-**not** re-trigger a from-scratch Drogon+OpenSSL+trantor build; only
-touching `vcpkg.json` itself does. The very first build is still slow
-regardless (this is the same dependency chain
-[`docs/sbc-deployment.md`](sbc-deployment.md) warns takes "substantially
-longer than on a desktop" on weak hardware — even on a normal x86_64
-machine it's not instant). Every build after that reuses the cached
-layer.
+`vcpkg.json` is copied in its own layer before the source, so changing
+code does not rebuild the dependencies; only changing `vcpkg.json` does.
+The first build compiles Drogon, OpenSSL and trantor and takes a while.
 
 The container runs as a fixed, non-root `uid:gid 1000:1000`, which
 matches the default first-user id on most Linux distros — so a freshly
@@ -80,11 +65,10 @@ points at `/data/vault` (the volume) instead of the relative
 the example defaults.
 
 To change a setting (log level, MCP scope, embeddings provider, Draft
-agent, etc.), edit `docker/config.docker.toml` and rebuild the image —
-`AppConfig` doesn't read config keys from the environment. The exception
-is runtime secrets: the embeddings and LLM API keys.
-`CloudEmbeddingProvider`/`CloudChatClient` call `getenv()` on whatever
-`[embeddings].api_key_env`/`[llm].api_key_env` names. Pass those when
+agent, etc.), edit `docker/config.docker.toml` and rebuild the image;
+config keys are not read from the environment. API keys are the
+exception: the variables named by `[embeddings].api_key_env` and
+`[llm].api_key_env` are read at runtime. Pass those when
 starting the container (`docker run -e WIKI_EMBEDDINGS_API_KEY=... -e
 ANTHROPIC_API_KEY=...`, or compose's `environment:`) — never bake a key
 into the image itself. Leave them unset if you're using
@@ -107,12 +91,9 @@ before the release was published.
 docker build -f Dockerfile.release -t personal-wiki .
 ```
 
-By default this resolves to whatever GitHub currently reports as the
-**latest** release at build time — convenient, but it means the same
-`Dockerfile.release` can produce a different image tomorrow than it does
-today with nothing in the file itself having changed. Pin an exact tag
-when that matters (CI provenance, reproducing a bug report, anything you
-need to rebuild byte-identical later):
+By default it uses the **latest** release at build time, so the same
+command can produce a different image later. Pin a tag for a reproducible
+build:
 
 ```sh
 docker build -f Dockerfile.release --build-arg WIKI_VERSION=v0.3.3 -t personal-wiki:0.3.3 .
@@ -132,13 +113,8 @@ otherwise interchangeable with the main `Dockerfile`: same
 `docker-compose.release.yml`, the override file that actually does
 this), same runtime image shape, same `docker/config.docker.toml`.
 
-`tools/wiki-ops.sh` wraps this as the `container-release` variant —
-`build container-release [--release-tag=vX.Y.Z]`,
-`verify container-release`, `deploy --variant=container-release` — using
-the same `docker-compose.release.yml` overlay under the hood. See
-[`docs/wiki-ops.md`](wiki-ops.md) for the full flag reference; the
-`--build-arg`/`-f` commands above remain the plain-Docker equivalent for
-anyone not using that script.
+`tools/wiki-ops.sh` wraps this as the `container-release` variant (see
+[`wiki-ops.md`](wiki-ops.md)).
 
 ## `wiki-mcp` from a container
 
@@ -157,18 +133,16 @@ spawn an arbitrary command can point straight at `docker exec`:
 }
 ```
 
-The remote (HTTP) MCP transport ([`docs/mcp.md`](mcp.md)) works exactly
-the same as always, through `wiki-server` itself — nothing
-Docker-specific is needed there; it's just another route on the same
-`8080` port already published.
+The remote (HTTP) MCP transport ([`docs/mcp.md`](mcp.md)) needs nothing
+Docker-specific: it is a route on the published port.
 
 ## Backup
 
-`docker compose exec wiki wiki-server --reindex` works the same as the
-native path, and so does the one-click Web UI backup button (Account page
-— see [`docs/sbc-deployment.md`](sbc-deployment.md)'s "Backup" section),
-unmodified. The opt-in
-`systemd` timer (`systemd/wiki-backup.*`) is systemd-specific and doesn't
-apply here, since `./vault_data` is just a plain host directory — back it
-up with whatever the host already uses for backups (cron + `tar`, restic,
-a NAS's own snapshot feature, and so on).
+`docker compose exec wiki wiki-server --reindex` and the Account page's
+backup button work as in a native install (see
+[Backup](sbc-deployment.md#backup)). `./vault_data` is a plain host
+directory, so any host backup tool works. On a host with systemd, the
+backup timer can archive it too:
+`tools/wiki-ops.sh systemd install --variant=container --with-backup-timer`,
+then set `VAULT_PATH` in `/etc/opt/wiki/wiki-backup.env` to the
+bind-mounted directory if it isn't `<install root>/vault_data`.

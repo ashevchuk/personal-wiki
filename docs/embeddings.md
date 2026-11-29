@@ -5,9 +5,7 @@ similarity ranking over vector embeddings. It's **additive to FTS5,
 never a replacement** — with `[embeddings].provider = "none"` (the
 default), FTS5 is the only search path, on every build.
 
-There are two ways to generate those embeddings, because mandating a
-single source would be wrong for a project whose documents are
-fail-safe-private by default:
+There are two ways to generate those embeddings:
 
 - **Cloud** (any OpenAI-compatible API) is the cheap, fast option, but
   every indexed document's content leaves the machine and goes to
@@ -15,9 +13,8 @@ fail-safe-private by default:
   against a loopback server (Ollama, LM Studio) nothing actually leaves
   the box; against `api.openai.com` it does.
 - **Local** (a small quantized model run in-process) keeps every
-  document on the machine, at the cost of a heavier binary and a real
-  cross-compilation story for the ARM/SBC deployment path (see
-  [`sbc-deployment.md`](sbc-deployment.md)).
+  document on the machine, at the cost of a heavier binary and slow
+  embedding on small CPUs (see "Performance" below).
 
 Both are build-time-optional and independent of each other. A running
 binary is then configured at runtime to use zero, one, or in principle
@@ -30,12 +27,8 @@ either.
 -DWIKI_ENABLE_CLOUD_EMBEDDINGS=ON   # just an HTTP client — no new heavy dependency
 ```
 
-Both default to **ON** — every build this project ships (a plain
-`cmake -S . -B build`, native/cross, and the GitHub Release binaries
-`release.yml` publishes) supports whatever `[embeddings]`/`[llm]`
-provider a `config.toml` sets, so a release binary never crash-loops
-after landing on a box that already relies on either (see
-[`sbc-deployment.md`](sbc-deployment.md)'s "Path C"). Pass
+Both default to **ON**, including in release binaries, so any build
+accepts any `[embeddings]`/`[llm]` provider. Pass
 `-DWIKI_ENABLE_LOCAL_EMBEDDINGS=OFF`/`-DWIKI_ENABLE_CLOUD_EMBEDDINGS=OFF`
 (or `tools/wiki-ops.sh build ... --no-local-embeddings
 --no-cloud-embeddings`) for a deliberately lighter build without either.
@@ -51,17 +44,12 @@ after landing on a box that already relies on either (see
 | cloud only | `"cloud"` | Cloud API used. |
 | both | `"local"` or `"cloud"` | Either, selected by config, no rebuild needed. |
 
-If a binary is asked to use a provider it wasn't built with, it always
-refuses to start, with an error naming the missing build flag. It never
-silently falls back to `"none"` — that would leave FTS5 working fine
-with no visible sign that semantic search never actually turned on.
+A binary asked to use a provider it wasn't built with refuses to start,
+with an error naming the missing build flag.
 
-**One caveat for cross-compiled ARM builds:** local embeddings via the
-zig toolchain is unverified — it builds, but hasn't been exercised as
-thoroughly as the cloud path on that target. `build cross`/`build
-cross-container` print a warning saying so whenever local embeddings
-end up ON, which is every build unless `--no-local-embeddings` was
-passed.
+Local embeddings in zig cross builds (`cross`, `cross-container`) are
+untested; `tools/wiki-ops.sh` prints a warning for those builds unless
+`--no-local-embeddings` is passed.
 
 ## Runtime config (`config.toml`)
 
@@ -191,7 +179,7 @@ Both are logged to the same admin audit log as everything else
 (`GET /api/admin/mcp-audit-log`), and the whole section on the Account
 page simply doesn't appear on a build without embeddings compiled in.
 
-## The real operational cost of enabling local embeddings
+## Performance
 
 Embeddings are computed in the background: the server answers requests
 right after startup while the startup rescan runs, and saving a document

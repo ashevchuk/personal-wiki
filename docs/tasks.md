@@ -146,7 +146,7 @@ Claude can manage tasks directly. Things to ask, and what it does:
 `get_document` shows a task's `Due`, `Repeats`, `Done` and `Status` lines, so
 the assistant can read where a task stands before acting on it.
 
-The remote agent endpoint (`POST /mcp/agent`, used by the tray app) can
+The remote agent endpoint (`POST /mcp/agent`) can
 create dated and recurring tasks and complete them from a free-text request.
 It completes at most one task per request and then stops, so a single "paid
 the internet" never closes two months.

@@ -18,7 +18,7 @@ MCP audit log).
 | Anonymous visitor | Read public documents, their attachments, search and nav over public content | Untrusted |
 | Admin (browser session) | Everything | Trusted |
 | Remote MCP client (bearer token) | Read tools; write tools only when remote write access is on | Partially trusted: one token per client, separately revocable |
-| Remote agent (`POST /mcp/agent`, token with `agent_access`) | An LLM that reads documents and creates new ones from free text | Partially trusted: the input text may come from anywhere |
+| Remote agent (`POST /mcp/agent`, token with `agent_access`) | An LLM that reads documents, creates new ones and marks tasks done from free text | Partially trusted: the input text may come from anywhere |
 | Local process spawning `wiki-mcp` | Whatever `[mcp].scope` and `[mcp].write_access` allow | Trusted: spawning the process is the trust boundary |
 | Anything writing into the vault directory (editor, `git pull`, sync tool) | Arbitrary document content, picked up by `VaultWatcher` | Trusted as the admin's own files, but the content is not assumed to be safe HTML |
 
@@ -142,9 +142,10 @@ that app in a same-origin iframe. No CORS headers are sent at all.
   outside the allowlist learns nothing about token validity.
 - Remote write access is a separate toggle from `[mcp].write_access`.
   Every write is recorded in `mcp_audit_log` with the token's label.
-- The remote agent can read and create documents. It cannot call
-  `update_document` or `attach_file`, so free text cannot rewrite existing
-  content.
+- The remote agent can read and create documents and mark tasks done
+  (`complete_task` changes only `done`, at most once per request). It
+  cannot call `update_document` or `attach_file`, so free text cannot
+  rewrite existing content.
 - Upload tickets from `attach_file_begin` are single-use capability URLs.
 
 ### Resource limits
