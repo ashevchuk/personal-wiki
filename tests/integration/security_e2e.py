@@ -1546,7 +1546,30 @@ def run_mcp_attachment_checks(admin, anon, csrf, mcp_auth, mcp_bin, sandbox):
     existing = os.path.join(sandbox, "stdio-existing.pdf")
     with open(existing, "wb") as f:
         f.write(b"keep")
-    saved, again, clobber, text_reply = stdio(sandbox, [
+    write_dir = os.path.join(sandbox, "mcp-write")
+    readonly_dest = os.path.join(sandbox, "stdio-readonly.pdf")
+    readonly_reply, readonly_pdf = stdio(sandbox, [
+        ("get_attachment", {"path": assets["paper.pdf"], "dest_path": readonly_dest}),
+        ("get_attachment", {"path": assets["paper.pdf"]}),
+    ])
+    check("stdio without write access: get_attachment refuses dest_path and writes nothing",
+          readonly_reply.get("isError") is True
+          and "write_access" in first_text(readonly_reply)
+          and not os.path.exists(readonly_dest), f"reply={readonly_reply!r}")
+    check("stdio without write access: the binary hint does not offer dest_path as usable",
+          readonly_pdf.get("isError") is False
+          and "needs [mcp].write_access" in first_text(readonly_pdf), f"reply={readonly_pdf!r}")
+    for cwd, expect in ((sandbox, False), (write_dir, True)):
+        proc = subprocess.run([mcp_bin], cwd=cwd, capture_output=True, text=True, timeout=30,
+                              input=json.dumps({"jsonrpc": "2.0", "id": 1,
+                                                "method": "tools/list"}) + "\n")
+        schema = next((t["inputSchema"] for t in json.loads(proc.stdout)["result"]["tools"]
+                       if t["name"] == "get_attachment"), {})
+        check(f"stdio get_attachment advertises dest_path only with write access "
+              f"({'on' if expect else 'off'})",
+              ("dest_path" in schema.get("properties", {})) == expect, f"schema={schema!r}")
+
+    saved, again, clobber, text_reply = stdio(write_dir, [
         ("get_attachment", {"path": assets["paper.pdf"], "dest_path": dest}),
         ("get_attachment", {"path": assets["paper.pdf"], "dest_path": dest}),
         ("get_attachment", {"path": assets["paper.pdf"], "dest_path": existing}),

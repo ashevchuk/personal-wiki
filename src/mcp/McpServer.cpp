@@ -715,12 +715,17 @@ tool_handler makeListAttachmentsHandler(index::FtsSearch& search,
 constexpr std::string_view kStdioBinaryHint =
     "Binary content is not returned inline: pass dest_path (an absolute path on this machine "
     "that does not exist yet) to save the file, then open it with a local tool.";
+constexpr std::string_view kStdioReadOnlyBinaryHint =
+    "Binary content is not returned inline. Saving it with dest_path needs [mcp].write_access.";
 
+// dest_path writes a file on this machine, so it is gated by writeAccess
+// like the vault writes, although it never touches the vault.
 tool_handler makeGetAttachmentHandler(const vault::VaultRepository& vault,
                                       vault::DocumentService& documents,
                                       vault::AttachmentService& attachments,
-                                      bool includePrivate) {
-  return [&vault, &documents, &attachments, includePrivate](const json& params) -> json {
+                                      bool includePrivate, bool writeAccess) {
+  return [&vault, &documents, &attachments, includePrivate,
+          writeAccess](const json& params) -> json {
     const auto path = optionalStringParam(params, "path");
     if (!path || path->empty()) throw mcp_exception(error_code::invalid_params, "missing 'path'");
     const auto offset = optionalNumberParam(params, "offset");
@@ -734,6 +739,9 @@ tool_handler makeGetAttachmentHandler(const vault::VaultRepository& vault,
     }
 
     if (destPath) {
+      if (!writeAccess) {
+        throw mcp_exception(error_code::invalid_params, "dest_path needs [mcp].write_access");
+      }
       if (offset || length) {
         throw mcp_exception(error_code::invalid_params,
                             "dest_path saves the whole file; drop offset and length");
@@ -745,7 +753,8 @@ tool_handler makeGetAttachmentHandler(const vault::VaultRepository& vault,
     }
 
     const AttachmentContent content =
-        readAttachmentForModel(*attachment, offset, length, kStdioBinaryHint);
+        readAttachmentForModel(*attachment, offset, length,
+                               writeAccess ? kStdioBinaryHint : kStdioReadOnlyBinaryHint);
     json result = textContent(content.text);
     if (content.imageBase64) {
       result.push_back(
@@ -1192,29 +1201,32 @@ void runServer(const std::string& serverName, const std::string& serverVersion,
   srv.register_tool(listAttachmentsTool,
                      makeListAttachmentsHandler(search, documents, attachments, includePrivate));
 
-  tool getAttachmentTool =
-      tool_builder("get_attachment")
-          .with_description(
-              "Read one attached file by its path (as list_attachments or "
-              "get_document's Attachments give it). Text files come back as "
-              "text, 64 KiB per call by default (offset/length in bytes, at "
-              "most 1 MiB; the reply gives the next offset). PNG/JPEG/GIF/WebP "
-              "images up to 5 MiB come back as an image. For anything else "
-              "(PDF, archives, office files) pass dest_path: an absolute path "
-              "on THIS machine that does not exist yet; the file is copied "
-              "there, never through the model, and an existing file is never "
-              "replaced.")
-          .with_string_param("path", "Attachment path, e.g. \"notes/foo.assets/paper.pdf\"",
-                             true)
-          .with_number_param("offset", "Text files: first byte to read (default 0)", false)
-          .with_number_param("length", "Text files: bytes to read (default 65536, at most 1 MiB)",
-                             false)
-          .with_string_param("dest_path",
-                             "Absolute local path to save the whole file to (must not exist)",
-                             false)
-          .build();
-  srv.register_tool(getAttachmentTool,
-                     makeGetAttachmentHandler(vault, documents, attachments, includePrivate));
+  std::string getAttachmentDescription =
+      "Read one attached file by its path (as list_attachments or "
+      "get_document's Attachments give it). Text files come back as "
+      "text, 64 KiB per call by default (offset/length in bytes, at "
+      "most 1 MiB; the reply gives the next offset). PNG/JPEG/GIF/WebP "
+      "images up to 5 MiB come back as an image.";
+  if (writeAccess) {
+    getAttachmentDescription +=
+        " For anything else (PDF, archives, office files) pass dest_path: an "
+        "absolute path on THIS machine that does not exist yet; the file is "
+        "copied there, never through the model, and an existing file is never "
+        "replaced.";
+  }
+  tool_builder getAttachmentBuilder("get_attachment");
+  getAttachmentBuilder.with_description(getAttachmentDescription)
+      .with_string_param("path", "Attachment path, e.g. \"notes/foo.assets/paper.pdf\"", true)
+      .with_number_param("offset", "Text files: first byte to read (default 0)", false)
+      .with_number_param("length", "Text files: bytes to read (default 65536, at most 1 MiB)",
+                         false);
+  if (writeAccess) {
+    getAttachmentBuilder.with_string_param(
+        "dest_path", "Absolute local path to save the whole file to (must not exist)", false);
+  }
+  srv.register_tool(getAttachmentBuilder.build(),
+                     makeGetAttachmentHandler(vault, documents, attachments, includePrivate,
+                                              writeAccess));
 
   // Absent from tools/list entirely when writeAccess is false — not
   // registered-but-erroring. An MCP client asking "what can you do"

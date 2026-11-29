@@ -154,8 +154,9 @@ that app in a same-origin iframe. No CORS headers are sent at all.
   skill links to, so a caller-chosen path never lands in a skill's body.
 - MCP attachment reads follow the owning document's visibility and reject
   paths outside a co-located `.assets/` folder or with a hidden segment.
-  The stdio `dest_path` creates a new file only (`O_EXCL`, no symlink
-  followed, mode `0600`); the remote transport rejects it.
+  The stdio `dest_path` needs `[mcp].write_access` and creates a new file
+  only (`O_EXCL`, no symlink followed, mode `0600`); the remote transport
+  rejects it.
 
 ### Resource limits
 

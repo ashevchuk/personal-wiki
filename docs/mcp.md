@@ -116,8 +116,9 @@ first MCP client connection.
   on the machine running `wiki-mcp`, so the bytes never pass through the
   model; a local tool can then open it. The path must not exist yet: an
   existing file or symlink is never replaced, and the parent directory
-  must exist. The file is created with mode `0600`. It does not need
-  `write_access`, which governs writes to the vault only. The remote
+  must exist. The file is created with mode `0600`. `dest_path` needs
+  `write_access`: without it the parameter is absent from the tool's
+  schema and refused if passed anyway. The remote
   transport rejects `dest_path` and offers `get_attachment_begin`
   instead (see "Remote (HTTP) transport" below).
 

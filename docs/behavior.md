@@ -119,7 +119,8 @@ code is built, just what you'll notice as someone using or running it.
 - **An attachment is readable through MCP exactly when its document
   is.** `get_attachment` returns text and small images directly; other
   files are fetched without passing through the model: a local
-  `wiki-mcp` saves one to a path you name (never over an existing file),
+  `wiki-mcp` with write access on saves one to a path you name (never
+  over an existing file),
   remote MCP hands out a one-time download link that expires after 15
   minutes.
 - **Every write made through MCP is logged**, whether it succeeds or
