@@ -18,8 +18,10 @@ namespace wikicore::mcp {
 
 // Builds and runs the MCP stdio server exposing the read-only tools
 // (search_documents, get_document, list_tags, list_documents, run_query,
-// get_calendar_events, list_attachments, get_attachment), plus, when `writeAccess` is true,
-// create_document/update_document/attach_file. On the 2026-07-28 path it
+// get_calendar_events, list_attachments, get_attachment), plus, when
+// `writeAccess` is true, create_document/update_document/complete_task/
+// move_document/attach_file and get_attachment's dest_path (a write to the
+// local disk). On the 2026-07-28 path it
 // also serves `skills` (type: skill documents) through the MCP skills
 // extension, at the same `includePrivate` scope as the tools.
 // Blocks until stdin closes.
@@ -35,15 +37,16 @@ namespace wikicore::mcp {
 //
 // `writeAccess` is [mcp].write_access, default false — see AppConfig's
 // own comment on why this is an explicit opt-in. When false, the write
-// tools aren't registered at all (absent from tools/list, not merely
-// present-and-erroring) — exactly what "behind a flag" means here.
+// tools aren't registered at all and get_attachment's schema has no
+// dest_path (absent from tools/list, not merely present-and-erroring) —
+// exactly what "behind a flag" means here.
 // `auditLog` records every write attempt, success or failure, regardless
 // of this flag's current value (a write made while the flag was on stays
 // in the log even after it's turned back off).
 //
 // `cfg` is used ONLY to lazily construct a real EmbeddingProvider (see
-// EmbeddingProviderFactory) on the FIRST successful create_document/
-// update_document/attach_file call, via `indexUpdater.setProvider()` —
+// EmbeddingProviderFactory) on the FIRST create_document/update_document/
+// attach_file/move_document call, via `indexUpdater.setProvider()` —
 // never at startup, and never at all for a session that only ever uses
 // the read-only tools. A failed lazy-init (bad model path, missing API
 // key) is logged to stderr once and the write proceeds FTS5-only, same

@@ -288,9 +288,11 @@ sink.
   `X-Forwarded-Host` not reflected, no off-site redirects, no header
   injection through CRLF in a path, client-supplied `id`/`created`/
   `updated` ignored on create, no absolute sandbox path in any response.
-- Remote MCP: token lifecycle, independent revocation, write and agent
-  toggles, dot-path refusal, host-file `source_path` refusal, single-use
-  upload tickets; the bearer token is rejected from the query string and
+- Remote MCP: token lifecycle, independent revocation, write, agent and
+  skill-write toggles (CSRF required, skill writes re-checked at upload
+  `PUT`, never on stdio), dot-path refusal, host-file `source_path` and
+  `dest_path` refusal, single-use upload and download tickets (no token,
+  IP allowlist enforced, a deleted attachment is `404`); the bearer token is rejected from the query string and
   in any altered form (truncated, extended, extra words, wrong scheme,
   oversized); every tool answers wrong-type arguments with a JSON-RPC
   result or error, on both transports, and the server stays up.
@@ -300,8 +302,15 @@ sink.
   are off (and to stdio when they are on), skills served with digests
   that match the served bytes.
 - MCP visibility at stdio `scope = "public"`: no tool reveals a private
-  document (search, browse, query, tags, calendar, skills), and looking
-  one up reads exactly like looking up a missing path.
+  document (search, browse, query, tags, calendar, skills, attachments),
+  and looking one up reads exactly like looking up a missing path.
+- MCP attachments and moves: attachment paths outside a co-located
+  `.assets/` folder, with a hidden segment or `..` are not found; stdio
+  `dest_path` needs write access and never replaces a file;
+  `move_document` refuses paths outside the vault, hidden or under
+  `.assets/`, and a skill-linked move even with a link-breaking
+  `new_path`; skill names stay unique and valid across create, retype and
+  move.
 - Stored secrets: no raw bearer token or admin password in the SQLite
   files (`index.db`, `-wal`, `-shm`).
 

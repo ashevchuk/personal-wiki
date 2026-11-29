@@ -165,9 +165,12 @@ more tools:
   history are kept. `path` must
   be the document's exact path; `new_path` gets `.md` appended if
   missing. Fails if a document exists at `new_path`, for a path outside
-  the vault, hidden or inside an `.assets/` folder, and for a skill
-  document or a document a skill links to (see below). With
-  `[mcp].scope = "public"`, a private document is reported as not found.
+  the vault, hidden or inside an `.assets/` folder, for a skill document
+  or a document a skill links to (see below; remote MCP allows both when
+  skill writes are on), and when a skill would end up with a name another
+  skill has or no valid name ([Skills](#skills)). When the move renames a
+  skill, the result says so. With `[mcp].scope = "public"`, a private
+  document is reported as not found.
 - **attach_file**(path, filename?, source_path?, content_base64?) —
   stores the file in the owning document's `<stem>.assets/` folder, like
   the web UI's Attach button (sanitized filename, de-duplicated on
@@ -214,13 +217,13 @@ skill links to: the move writes the new path into every inbound link, so
 the caller would choose text that lands in the skill. Each refusal
 names skill documents as read-only over MCP and is audit-logged as a
 failure (`vault::rejectSkillType`, `src/vault/SkillDocuments.h`). Skill
-documents are written in the web UI (admin session), or over remote MCP
-once the admin turns on **Allow creating and editing skills** (see
-"Remote (HTTP) transport" below). stdio `wiki-mcp` and the remote agent
-endpoint never write skills.
+documents are written in the web UI (admin session), or through
+`POST /mcp` once the admin turns on **Allow creating and editing skills**
+(see "Remote (HTTP) transport" below). stdio `wiki-mcp` and
+`POST /mcp/agent` never write skills.
 
 When `write_access` is `false` (the default), the five write tools are
-absent from `tools/list`.
+absent from `tools/list`, and so is `get_attachment`'s `dest_path`.
 
 **Every call through any of these write tools (reads are not) is recorded in the
 `mcp_audit_log` SQLite table, whether it succeeds or fails**, including
@@ -292,17 +295,17 @@ A document is served as a skill when:
   skill does and when to use it; the client chooses skills by it);
 - no other skill document gives the same name (if two do, neither is
   served);
-
-  Creating a skill, turning a document into one, or moving or renaming
-  one (web UI or MCP) is refused when it would break either rule: a file
-  name with no valid name, or one another skill already has. A file
-  edited outside the app can still break them; such a skill is listed as
-  skipped on the admin side. A rename that changes the name says so
-  (`move_document` result, a notice in the web UI), since clients find the
-  skill by name; moving to another folder keeps it.
 - with its attachments it stays within 512 files and 16 MiB;
 - it is visible at the transport's scope (`[mcp].scope` for stdio, admin
   for remote), checked against the document's own front matter.
+
+Creating a skill, turning a document into one, or moving or renaming one
+(web UI, API or MCP) is refused with the reason when the file name would
+give no valid skill name or a name another skill already has. A file
+edited outside the app can still break these rules; such a skill is
+listed as skipped (see below). Because clients find a skill by name, a
+rename that changes the name says so (`move_document` result, a notice in
+the web UI); moving to another folder keeps the name.
 
 Each skill is `skill://<name>/SKILL.md` plus `skill://<name>/assets/<file>`
 for every file in the document's `.assets/` folder. `SKILL.md` is
@@ -360,16 +363,6 @@ managed on the Account page and stored in SQLite, without a restart:
   only controls the local stdio server. Enables `create_document`,
   `update_document`, `attach_file`, `complete_task` and `move_document`
   over the network.
-- **Allow creating and editing skills** — off by default, effective only
-  together with write access. Lifts the skill-document refusals above for
-  the remote write tools: `create_document`/`update_document` may create,
-  edit or retype a skill, `attach_file`/`attach_file_begin` may attach to
-  one, and `move_document` may move one or a document a skill links to.
-  The upload `PUT` checks the switch again, so a ticket issued while it
-  was on is refused with `403` once it is off. The remote agent endpoint
-  is not affected. A skill steers every later session that loads it, so
-  with this on, a prompt injection in anything a model reads can become a
-  standing instruction; every such write is in `mcp_audit_log`.
 
   Remote write access also adds **attach_file_begin**, which isn't
   registered on stdio at all: it returns an `upload_id`, and the client
@@ -384,6 +377,17 @@ managed on the Account page and stored in SQLite, without a restart:
   live in `<vault>/.mcp-uploads/` — a dotdir, skipped by the indexer and
   excluded from backups. The server's 100 MiB request-body limit and the
   reverse proxy's own `client_max_body_size` bound the upload.
+- **Allow creating and editing skills** — off by default, effective only
+  together with write access. Lifts the skill-document refusals above for
+  the tools on `POST /mcp`: `create_document`/`update_document` may create,
+  edit or retype a skill, `attach_file`/`attach_file_begin` may attach to
+  one, and `move_document` may move one or a document a skill links to.
+  The skill name rules ([Skills](#skills)) still apply. The upload `PUT`
+  checks the switch again, so a ticket issued while it was on is refused
+  with `403` once it is off. `POST /mcp/agent` keeps refusing skills either
+  way. A skill steers every later session that loads it, so with this on,
+  a prompt injection in anything a model reads can become a standing
+  instruction; every such write is in `mcp_audit_log`.
 - **Bearer tokens** — any number of labeled tokens, one per client. Each
   is a 64-character random hex string sent as `Authorization: Bearer
   <token>` on every `POST /mcp`. Only its SHA-256 hash is stored; the list

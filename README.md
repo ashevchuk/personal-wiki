@@ -76,8 +76,8 @@ browser:
 - MCP over stdio (`wiki-mcp`) and over HTTPS (`POST /mcp`, bearer tokens,
   IP allowlist, rate limit). Write tools are opt-in and audit-logged.
   Supports MCP 2025-03-26 and 2026-07-28.
-- `type: skill` documents are served as Agent Skills to MCP clients; only
-  the web UI can write them.
+- `type: skill` documents are served as Agent Skills to MCP clients; the
+  web UI writes them, and remote MCP can too once the admin allows it.
 - Fail-safe-private visibility: missing or malformed front matter means
   `private`, and a private document is a `404` to anonymous visitors.
 - Vault backup from the admin panel or a systemd timer.

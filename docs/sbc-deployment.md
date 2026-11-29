@@ -345,8 +345,8 @@ Remove `base_path` again if the wiki moves to its own domain.
 
 `POST /mcp` lets an MCP client reach the wiki over the network with a
 bearer token (protocol: [`mcp.md`](mcp.md)). Enabling it, write access,
-tokens and the IP allowlist are managed on the Account page, without a
-restart.
+skill writes, tokens and the IP allowlist are managed on the Account page,
+without a restart.
 
 - **Use TLS on any network.** The token travels in the `Authorization`
   header of every request. The server does not enforce this.
@@ -356,6 +356,9 @@ restart.
   the allowlist is an extra layer.
 - **Use one token per client.** A token is shown once, on creation or
   regeneration. Regenerating invalidates the old value immediately.
+- **Allow creating and editing skills** (off by default) lets the remote
+  write tools change `type: skill` documents, which steer later client
+  sessions. Turn it on only while you need it.
 - **Agent access** (per token, off by default) enables `POST /mcp/agent`,
   where the wiki's own `[llm]` decides what to write. Leave it off for
   clients that call tools directly.

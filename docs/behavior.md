@@ -35,9 +35,10 @@ code is built, just what you'll notice as someone using or running it.
   backlinks). Indented code blocks (four spaces) count as text.
 - **A skill's name comes from its file name**, so renaming a `type: skill`
   document renames the skill MCP clients see; the move tells you the new
-  name. Creating a skill, changing a document's type to `skill`, or a move
-  that would give a skill a name another skill already has, or no valid
-  name, is refused with the reason instead of silently unserving both.
+  name. Creating a skill, changing a document's type to `skill`, or moving
+  one is refused with the reason when the file name would give a name
+  another skill already has (then neither would be served) or no valid
+  name (then the skill would not be served).
 - **If you edit vault files directly** (a text editor, `git pull`, a
   sync tool) while `wiki-server` is running, it usually notices within
   about a second and updates search automatically. This is best-effort,
@@ -118,8 +119,9 @@ code is built, just what you'll notice as someone using or running it.
   to `skill`, attach a file to one, or move one. Moving a document that a
   skill links to is refused too, since the move would rewrite that link.
   The type is matched ignoring case and surrounding spaces. The Account
-  page's **Allow creating and editing skills** (Remote MCP) lifts this for
-  remote MCP only; stdio and the remote agent stay refused.
+  page's **Allow creating and editing skills** (Remote MCP) lifts this
+  for the remote MCP tools only; the local `wiki-mcp` and the remote agent
+  (`/mcp/agent`) are still refused.
 - **A `description` written by hand as a YAML map or list is kept as is**
   when a save leaves the Description field empty; the app cannot show or
   clear it. Replace it with text in the field, or edit the file.
@@ -131,12 +133,11 @@ code is built, just what you'll notice as someone using or running it.
   therefore change those instructions; the server picks the change up
   within about a second.
 - **An attachment is readable through MCP exactly when its document
-  is.** `get_attachment` returns text and small images directly; other
-  files are fetched without passing through the model: a local
-  `wiki-mcp` with write access on saves one to a path you name (never
-  over an existing file),
-  remote MCP hands out a one-time download link that expires after 15
-  minutes.
+  is.** `get_attachment` returns text and small images directly. Other
+  files are fetched without passing through the model: a local `wiki-mcp`
+  with write access on saves one to a path you name (never over an
+  existing file), and remote MCP hands out a one-time download link that
+  expires after 15 minutes.
 - **Every write made through MCP is logged**, whether it succeeds or
   fails, viewable from the admin panel — so you can always see what an
   AI assistant actually did to your vault.

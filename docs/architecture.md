@@ -407,8 +407,11 @@ vault; run `wiki-server` (or `--reindex`) to keep the index current.
 from the Account page (state in SQLite, no restart). Tokens are stored as
 SHA-256 hashes, labeled per client, and revocable individually; token
 comparison is constant-time across every row. Remote write access has its
-own switch, independent of `[mcp].write_access`. `enabled`, write access and
-the IP allowlist are global; the only per-token setting is `agent_access`.
+own switch, independent of `[mcp].write_access`, and skill writes a further
+one on top of it. `enabled`, write access, skill writes and the IP allowlist
+are global; the only per-token setting is `agent_access`. Upload tickets
+(`attach_file_begin`) are files in `.mcp-uploads/`; download tickets
+(`get_attachment_begin`) live in memory (`auth::McpDownloadTickets`).
 
 `POST /mcp/agent` hands free text to the configured `[llm]`, which may read,
 search, `create_document` and `complete_task`, but never `update_document`

@@ -27,8 +27,8 @@ Save the document, view it, and the block becomes a real table: Title / Tags
 |---|---|---|
 | `tag` | Only documents carrying **every** listed tag (comma-separated = AND, not OR) | `tag: cpp, cheatsheet` |
 | `type` | Exact match against a document's front-matter `type` | `type: recipe` |
-| `folder` | Path **prefix** match — not a substring, and no wildcard needed | `folder: recipes/dinner/` |
-| `orphans` | `true` — only documents nothing links to via `[[wiki-link]]` | `orphans: true` |
+| `folder` | Path **prefix** match — not a substring, and no wildcard needed. Moving the folder in the app rewrites this line | `folder: recipes/dinner/` |
+| `orphans` | `true` — only documents nothing links to via `[[wiki-link]]` (a mention inside code is not a link) | `orphans: true` |
 | `sort` | One of `title`, `updated`, `created`, `path` (default: `title`) | `sort: updated` |
 | `order` | `asc` or `desc` — defaults to `desc` for `updated`/`created`, `asc` for `title`/`path` | `order: asc` |
 | `limit` | 1–100 (default: 20) | `limit: 10` |

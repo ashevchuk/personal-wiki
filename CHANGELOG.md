@@ -26,8 +26,8 @@ binaries — check a running/built copy with `wiki-server --version` or
 - Creating a skill, changing a document's type to `skill`, or moving a
   skill to a file name another skill already uses, or one that gives no
   valid skill name, silently stopped serving the skill(s); these are now
-  refused with the reason (web UI, API and MCP). A move that changes a skill's
-  name reports it (`move_document` result, web UI notice).
+  refused with the reason (web UI, API and MCP). A move that changes a
+  skill's name reports it (`move_document` result, web UI notice).
 
 ### Added
 
@@ -42,7 +42,7 @@ binaries — check a running/built copy with `wiki-server --version` or
 - MCP: `move_document` moves or renames a document with its attachments
   and rewrites inbound links, like the web UI's move (stdio and remote,
   write access required). It refuses to move a skill document or a
-  document a skill links to.
+  document a skill links to unless remote skill writes are on.
 - Account page → Remote MCP: "Allow creating and editing skills" (off by
   default, needs remote write access) lets the remote write tools create,
   edit, attach to and move skill documents. stdio and the remote agent
