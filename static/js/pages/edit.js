@@ -408,39 +408,11 @@ window.WikiPages = window.WikiPages || {};
     document.getElementById("page-title").textContent =
       (isNew ? "New document" : "Edit — " + (data.title || docPath)) + " — wiki";
 
+    container.classList.add("content--edit");
     container.innerHTML =
       renderBreadcrumbs(docPath) +
-      '<form id="doc-form" autocomplete="off">' +
-      '<div class="edit-meta">' +
-      '<div class="edit-meta-fields">' +
-      '<div class="field-row">' +
-      '<label>Path <input type="text" id="f-path" placeholder="e.g. notes/getting-started.md" required></label>' +
-      '<label>Type <input type="text" id="f-type" placeholder="note"></label>' +
-      "</div>" +
-      '<div class="field-row">' +
-      '<label>Title <input type="text" id="f-title" required></label>' +
-      '<label>Tags <input type="text" id="f-tags" placeholder="comma, separated"></label>' +
-      '<label class="visibility-toggle"><input type="checkbox" id="f-visibility"> Public</label>' +
-      "</div>" +
-      '<div class="field-row">' +
-      '<label>Calendar event' +
-      '<button type="button" id="f-schedule-btn" class="btn dtp-trigger">No due date</button>' +
-      "</label>" +
-      '<label id="f-done-label" hidden>Done on' +
-      '<button type="button" id="f-done-btn" class="btn dtp-trigger">Not done</button>' +
-      "</label>" +
-      "</div>" +
-      '<div class="field-row">' +
-      '<label>Description' +
-      '<textarea id="f-description" rows="2" placeholder="What this document is about (for a skill: what it does and when to use it)"></textarea>' +
-      "</label>" +
-      '<span id="f-skill-status" class="skill-status" role="status"></span>' +
-      "</div>" +
-      "</div>" +
-      '<div class="edit-attachments-slot" hidden>' +
-      '<div id="edit-attachments" class="edit-attachments" hidden></div>' +
-      "</div>" +
-      "</div>" +
+      '<form id="doc-form" class="edit-layout" autocomplete="off">' +
+      '<div class="edit-main">' +
       '<div id="editor"></div>' +
       '<div class="field-row" id="edit-actions-row">' +
       '<button type="submit" id="f-save">Save</button>' +
@@ -454,7 +426,7 @@ window.WikiPages = window.WikiPages || {};
         : "") +
       '<button type="button" id="f-attach-btn" title="Attach a file (image, PDF, …) for this document to link to">Attach file</button>' +
       '<input type="file" id="f-attach" hidden>' +
-      '<button type="button" id="f-upload-btn" title="Replace Path/Title/Tags/body above with a .md file\'s front matter and content">Upload</button>' +
+      '<button type="button" id="f-upload-btn" title="Replace the properties and body with a .md file\'s front matter and content">Upload</button>' +
       '<input type="file" id="f-upload" hidden accept=".md,text/markdown">' +
       (isNew
         ? ""
@@ -463,6 +435,28 @@ window.WikiPages = window.WikiPages || {};
           '">Delete</button>') +
       '<span id="f-status" role="status"></span>' +
       "</div>" +
+      "</div>" +
+      '<aside class="edit-props" aria-label="Document properties">' +
+      '<label>Path <input type="text" id="f-path" placeholder="e.g. notes/getting-started.md" required></label>' +
+      '<label>Title <input type="text" id="f-title" required></label>' +
+      '<label>Type <input type="text" id="f-type" placeholder="note"></label>' +
+      '<label>Tags <input type="text" id="f-tags" placeholder="comma, separated"></label>' +
+      '<label class="visibility-toggle"><input type="checkbox" id="f-visibility"> Public</label>' +
+      '<label>Calendar event' +
+      '<button type="button" id="f-schedule-btn" class="btn dtp-trigger">No due date</button>' +
+      "</label>" +
+      '<label id="f-done-label" hidden>Done on' +
+      '<button type="button" id="f-done-btn" class="btn dtp-trigger">Not done</button>' +
+      "</label>" +
+      '<label>Description' +
+      '<textarea id="f-description" rows="3" placeholder="What this document is about (for a skill: what it does and when to use it)"></textarea>' +
+      "</label>" +
+      '<span id="f-skill-status" class="skill-status" role="status"></span>' +
+      '<div class="edit-attachments-slot" hidden>' +
+      '<div class="edit-props-heading">Files</div>' +
+      '<div id="edit-attachments" class="edit-attachments" hidden></div>' +
+      "</div>" +
+      "</aside>" +
       "</form>";
 
     var pathInput = document.getElementById("f-path");

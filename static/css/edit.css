@@ -314,19 +314,10 @@
   font-size: 0.95rem;
   width: 12rem;
 }
-/* 25rem = 12rem + 1rem gap + 12rem -- the trigger's own row has only one
-   field, unlike Path/Type and Title/Tags above it, so an arbitrary width
-   (18rem, picked once for "fits the longest summary text" and never
-   revisited) left its right edge floating in the middle of nowhere
-   instead of lining up with either column. Matching the two stacked
-   fields' combined span makes this row read as "one wide field under a
-   two-field grid" instead of a random-width leftover. */
 .dtp-trigger {
-  width: 25rem;
   text-align: left;
 }
 #f-description {
-  width: 25rem;
   padding: 0.35rem;
   font: inherit;
   font-size: 0.95rem;
@@ -338,7 +329,6 @@
 .skill-status {
   font-size: 0.85rem;
   color: var(--fg-dim);
-  max-width: 25rem;
 }
 .skill-status.error {
   color: var(--error, #ff5555);
@@ -352,44 +342,66 @@
   gap: 0.4rem !important;
 }
 
-/* Path/Type + Title/Tags/Public on the left; the file list is a right
-   column. The slot is empty in-flow (list is absolutely positioned)
-   so a long file list cannot stretch this row — height comes only
-   from the fields. Top of the box matches the Type/Path *inputs*
-   (not their labels); bottom matches Title/Tags. Width fills to the
-   editor's right edge. Hidden when there are no attachments.
-   Names ellipsize; download/delete icons share one right-hand column.
-   Border matches the form inputs (colors from the active theme). */
-.edit-meta {
-  display: flex;
-  align-items: stretch;
-  gap: 1rem;
-  margin-bottom: 0.75rem;
-  position: relative;
+/* Editor on the left, a properties panel on the right (Path, Title,
+   Type, Tags, Public, schedule, Description, attached files). The panel
+   sticks while the page scrolls and scrolls on its own when it is taller
+   than the viewport. On a narrow screen it goes ABOVE the editor: the
+   editor fills the viewport height, so a panel below it would start
+   off-screen, and a new document cannot be saved without its Path. */
+/* The theme's 960px reading-column cap (`.content`), widened by the
+   panel and its gap so the editor keeps the full 960px. Added in
+   pages/edit.js; every navigation is a full page load, so the class
+   never outlives this page. */
+.content--edit {
+  max-width: calc(960px + 19rem);
 }
-.edit-meta-fields {
-  flex: 0 1 auto;
+.edit-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 18rem;
+  gap: 1rem;
+  align-items: start;
+}
+.edit-main {
   min-width: 0;
 }
-.edit-meta-fields .field-row:last-child {
-  margin-bottom: 0;
+.edit-props {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  position: sticky;
+  top: 1rem;
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+  min-width: 0;
 }
-.edit-attachments-slot {
-  flex: 1 1 10rem;
-  min-width: 10rem;
-  position: relative;
+.edit-props label {
+  display: flex;
+  flex-direction: column;
+  font-size: 0.85rem;
+  line-height: 1.2;
+  gap: 0.2rem;
 }
-.edit-attachments-slot[hidden] {
-  display: none;
+/* The label rule above beats the UA [hidden] rule, the same specificity
+   trap as .dtp-time-fields[hidden] below. */
+.edit-props [hidden] {
+  display: none !important;
+}
+.edit-props input[type="text"],
+.edit-props textarea,
+.edit-props .dtp-trigger {
+  width: 100%;
+  box-sizing: border-box;
+}
+.edit-props input[type="text"] {
+  padding: 0.35rem;
+  font-size: 0.95rem;
+}
+.edit-props-heading {
+  font-size: 0.85rem;
+  margin-bottom: 0.2rem;
 }
 .edit-attachments {
-  position: absolute;
-  /* Skip the Path/Type caption + gap so the box's top edge matches
-     those rows' input tops (same 0.85rem / 1.2 / 0.2rem as the label). */
-  top: calc(0.85rem * 1.2 + 0.2rem);
-  left: 0;
-  right: 0;
-  bottom: 0;
+  max-height: 14rem;
   overflow-x: hidden;
   overflow-y: auto;
   display: flex;
@@ -399,8 +411,15 @@
   padding: 0.2rem 0.3rem;
   border: 1px solid var(--border);
 }
-.edit-attachments[hidden] {
-  display: none;
+@media (max-width: 900px) {
+  .edit-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .edit-props {
+    order: -1;
+    position: static;
+    max-height: none;
+  }
 }
 .edit-att-row {
   display: flex;
