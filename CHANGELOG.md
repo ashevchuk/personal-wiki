@@ -8,6 +8,8 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-11-29
+
 ### Changed
 
 - "Allow creating and editing skills" (Account page, Remote MCP section)
