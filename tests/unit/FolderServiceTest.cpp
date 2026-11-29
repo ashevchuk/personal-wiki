@@ -294,3 +294,45 @@ TEST_CASE("FolderService move rewrites only the body of a linker", "[FolderServi
   REQUIRE(std::string(std::istreambuf_iterator<char>(in), {}) ==
           frontMatter + "see [[archive/cpp/deep]]\n");
 }
+
+TEST_CASE("FolderService move rewrites every link form and query folders, not code",
+          "[FolderService]") {
+  TempEnv env;
+  index::Database db(env.dbPath());
+  db.migrate();
+  index::IndexUpdater indexUpdater(db);
+  index::SnapshotStore snapshots(db);
+  vault::VaultRepository repo(env.vaultRoot());
+  index::IndexBuilder indexBuilder(repo, indexUpdater);
+  vault::DocumentService docSvc(repo, indexUpdater, snapshots);
+  vault::FolderService folderSvc(repo, indexUpdater, indexBuilder);
+
+  const auto create = [&](const std::string& path, const std::string& body) {
+    vault::DocumentInput input;
+    input.title = path;
+    input.body = body;
+    docSvc.create(path, input);
+  };
+  create("notes/a.md", "x\n");
+  create("notes2/b.md", "decoy\n");
+  create("index.md",
+         "[[notes/a]] [d](d/notes/a) [d2](/d/notes/a.md) ![i](assets/notes/a.assets/i.png) "
+         "[v](notes/a.assets/f.pdf) [n2](d/notes2/b)\n"
+         "`[[notes/a]]`\n```\n[[notes/a]] [d](d/notes/a)\nfolder: notes/\n```\n"
+         "```query\nfolder: notes/\n```\n"
+         "```query\ntag: x\n  Folder :  notes\n```\n"
+         "```query\nfolder: notes/sub/\nlimit: 5\n```\n"
+         "```query\nfolder: notes2/\n```\n");
+
+  folderSvc.move("notes", "archive/notes");
+
+  REQUIRE(docSvc.get("index.md").body ==
+          "[[archive/notes/a]] [d](d/archive/notes/a) [d2](/d/archive/notes/a.md) "
+          "![i](assets/archive/notes/a.assets/i.png) [v](archive/notes/a.assets/f.pdf) "
+          "[n2](d/notes2/b)\n"
+          "`[[notes/a]]`\n```\n[[notes/a]] [d](d/notes/a)\nfolder: notes/\n```\n"
+          "```query\nfolder: archive/notes/\n```\n"
+          "```query\ntag: x\n  Folder :  archive/notes\n```\n"
+          "```query\nfolder: archive/notes/sub/\nlimit: 5\n```\n"
+          "```query\nfolder: notes2/\n```\n");
+}

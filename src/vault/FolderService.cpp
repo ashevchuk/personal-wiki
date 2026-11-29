@@ -1,10 +1,14 @@
 #include "vault/FolderService.h"
 
+#include "util/MarkdownProse.h"
 #include "util/WikiLinks.h"
 #include "vault/FrontMatter.h"
 #include "vault/PathGuard.h"
 
+#include <algorithm>
+#include <cctype>
 #include <filesystem>
+#include <optional>
 #include <unordered_set>
 #include <vector>
 
@@ -19,25 +23,91 @@ std::string trimTrailingSlash(std::string p) {
   return p;
 }
 
-void replaceAll(std::string& s, const std::string& from, const std::string& to) {
-  if (from.empty() || from == to) return;
-  size_t pos = 0;
-  while ((pos = s.find(from, pos)) != std::string::npos) {
-    s.replace(pos, from.size(), to);
-    pos += to.size();
-  }
+std::optional<std::string> replacePrefix(const std::string& s, const std::string& from,
+                                         const std::string& to) {
+  if (s.compare(0, from.size(), from) != 0) return std::nullopt;
+  return to + s.substr(from.size());
 }
 
-// App-inserted attachment hrefs (`assets/{folder}/…`) and vault-relative
-// markdown hrefs (`]({folder}/…)`). Stem-relative `](foo.assets/` is
-// unchanged on a folder move — the stem didn't change, only the parent
-// path, so a same-directory relative link still resolves.
-std::string rewriteAssetPrefix(std::string body, const std::string& oldPrefix,
-                               const std::string& newPrefix) {
-  if (oldPrefix.empty() || oldPrefix == newPrefix) return body;
-  replaceAll(body, "assets/" + oldPrefix, "assets/" + newPrefix);
-  replaceAll(body, "](" + oldPrefix, "](" + newPrefix);
-  return body;
+// The new form of one link destination path into the moved folder:
+// app-inserted `assets/{folder}/…`, the `d/{folder}/…` route (".md" kept as
+// written) and vault-relative `{folder}/…`, each with or without a leading
+// '/'. A same-directory `foo.assets/…` needs nothing: only the parent moved.
+std::optional<std::string> movedFolderHref(const std::string& href, const std::string& oldPrefix,
+                                           const std::string& newPrefix) {
+  const size_t slashes = href.find_first_not_of('/');
+  if (slashes == std::string::npos) return std::nullopt;
+  const std::string lead = href.substr(0, slashes);
+  const std::string rest = href.substr(slashes);
+  if (auto r = replacePrefix(rest, "assets/" + oldPrefix, "assets/" + newPrefix)) return lead + *r;
+  if (rest.rfind("d/", 0) == 0) {
+    const std::string target = rest.substr(2);
+    const std::string normalized = util::normalizeWikiLinkTarget(target);
+    if (normalized.rfind(oldPrefix, 0) == 0) {
+      return lead + "d/" +
+             util::wikiLinkTargetForRename(target,
+                                           newPrefix + normalized.substr(oldPrefix.size()));
+    }
+    return std::nullopt;
+  }
+  if (auto r = replacePrefix(rest, oldPrefix, newPrefix)) return lead + *r;
+  return std::nullopt;
+}
+
+std::string lowerAscii(std::string s) {
+  std::transform(s.begin(), s.end(), s.begin(),
+                 [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+  return s;
+}
+
+// `folder:` lines of ```query blocks (QueryBlocks: key case-insensitive,
+// value trimmed, a raw path prefix) that select the moved folder or
+// something inside it.
+std::string rewriteQueryFolders(std::string_view markdown, const std::string& oldPrefix,
+                                const std::string& newPrefix) {
+  const std::string oldFolder = oldPrefix.substr(0, oldPrefix.size() - 1);
+  const std::string newFolder = newPrefix.substr(0, newPrefix.size() - 1);
+  std::string out;
+  for (const auto& seg : util::splitMarkdownSegments(markdown)) {
+    if (seg.kind != util::MarkdownSegment::Kind::kFence || seg.fenceInfo != "query") {
+      out.append(seg.text);
+      continue;
+    }
+    size_t pos = 0;
+    while (pos < seg.text.size()) {
+      const size_t lineEnd = seg.text.find('\n', pos);
+      const size_t next = lineEnd == std::string_view::npos ? seg.text.size() : lineEnd + 1;
+      std::string line(seg.text.substr(pos, next - pos));
+      const size_t colon = line.find(':');
+      if (colon != std::string::npos) {
+        const size_t keyStart = line.find_first_not_of(" \t");
+        const size_t keyEnd = line.find_last_not_of(" \t", colon - 1);
+        const size_t valueStart = line.find_first_not_of(" \t", colon + 1);
+        const size_t valueEnd = line.find_last_not_of(" \t\r\n");
+        if (keyStart < colon && keyEnd != std::string::npos &&
+            lowerAscii(line.substr(keyStart, keyEnd - keyStart + 1)) == "folder" &&
+            valueStart != std::string::npos && valueEnd != std::string::npos &&
+            valueStart <= valueEnd) {
+          const std::string value = line.substr(valueStart, valueEnd - valueStart + 1);
+          std::optional<std::string> moved = replacePrefix(value, oldPrefix, newPrefix);
+          if (!moved && value == oldFolder) moved = newFolder;
+          if (moved) line.replace(valueStart, value.size(), *moved);
+        }
+      }
+      out += line;
+      pos = next;
+    }
+  }
+  return out;
+}
+
+std::string rewriteBodyForFolderMove(const std::string& body, const std::string& oldPrefix,
+                                     const std::string& newPrefix) {
+  if (oldPrefix == newPrefix) return body;
+  const std::string withLinks = util::rewriteLinkDestinations(
+      util::rewriteWikiLinkTargetPrefix(body, oldPrefix, newPrefix),
+      [&](const std::string& href) { return movedFolderHref(href, oldPrefix, newPrefix); });
+  return rewriteQueryFolders(withLinks, oldPrefix, newPrefix);
 }
 
 bool isDotEntry(const fs::path& p) {
@@ -134,9 +204,7 @@ int64_t FolderService::move(const std::string& oldRelativePathIn,
     }
 
     const ParsedDocument parsed = parseFrontMatter(raw);
-    std::string rewritten =
-        util::rewriteWikiLinkTargetPrefix(parsed.body, oldPrefix, newPrefix);
-    rewritten = rewriteAssetPrefix(std::move(rewritten), oldPrefix, newPrefix);
+    const std::string rewritten = rewriteBodyForFolderMove(parsed.body, oldPrefix, newPrefix);
     if (rewritten == parsed.body) continue;
 
     vault_.writeRawAtomic(diskPath, replaceBody(raw, rewritten));

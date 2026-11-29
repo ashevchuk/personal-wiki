@@ -123,6 +123,7 @@ add_library(wikicore STATIC
   src/util/YouTubeEmbed.cpp
   src/util/TodoItems.cpp
   src/util/LinkItems.cpp
+  src/util/MarkdownProse.cpp
   src/util/ContentDisposition.cpp
   src/embeddings/NullEmbeddingProvider.cpp
   src/embeddings/EmbeddingProviderFactory.cpp

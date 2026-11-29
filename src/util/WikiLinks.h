@@ -26,7 +26,18 @@ namespace wikicore::util {
 // recorded as-is (a "red link"): the moment a document at that path gets
 // created, the backlink becomes valid with no re-edit of the linking
 // document required, since nothing here depends on the target existing.
+// Wiki-links inside code (see MarkdownProse.h) are not links: every function
+// here skips them.
 std::vector<std::string> extractWikiLinkTargets(std::string_view markdown);
+
+// The normalized form described above, for comparing a target written
+// elsewhere (a `d/...` href) with a document path.
+std::string normalizeWikiLinkTarget(std::string_view raw);
+
+// `newNormalizedPath` written the way the author wrote `rawTarget`: ".md"
+// and a leading '/' are kept only if the original had them.
+std::string wikiLinkTargetForRename(std::string_view rawTarget,
+                                    std::string_view newNormalizedPath);
 
 // Rewrites every `[[target]]` / `[[target|label]]` into a plain
 // `[label](d/target)` CommonMark link (label defaults to the target text,

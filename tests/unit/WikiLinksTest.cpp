@@ -121,3 +121,22 @@ TEST_CASE("rewriteWikiLinkTargetPrefix rewrites children of the folder, not "
   REQUIRE(rewriteWikiLinkTargetPrefix("[[notes/foo]]", "notes", "archive/notes") ==
           "[[archive/notes/foo]]");
 }
+
+TEST_CASE("wiki-links inside code are not links", "[WikiLinks]") {
+  const std::string md =
+      "Real [[notes/a]].\n```\n[[notes/b]]\n```\nInline `[[notes/c]]` too.\n";
+  REQUIRE(extractWikiLinkTargets(md) == std::vector<std::string>{"notes/a.md"});
+  REQUIRE(rewriteWikiLinksToMarkdownLinks(md) ==
+          "Real [notes/a](d/notes/a.md).\n```\n[[notes/b]]\n```\nInline `[[notes/c]]` too.\n");
+  const std::string moved = rewriteWikiLinkTargets(
+      "[[notes/a]] `[[notes/a]]`\n~~~\n[[notes/a]]\n~~~\n", "notes/a.md", "x/a.md");
+  REQUIRE(moved == "[[x/a]] `[[notes/a]]`\n~~~\n[[notes/a]]\n~~~\n");
+}
+
+TEST_CASE("normalizeWikiLinkTarget and wikiLinkTargetForRename", "[WikiLinks]") {
+  REQUIRE(normalizeWikiLinkTarget(" /notes/a ") == "notes/a.md");
+  REQUIRE(normalizeWikiLinkTarget("notes/a.md") == "notes/a.md");
+  REQUIRE(wikiLinkTargetForRename("notes/a", "x/b.md") == "x/b");
+  REQUIRE(wikiLinkTargetForRename("notes/a.md", "x/b.md") == "x/b.md");
+  REQUIRE(wikiLinkTargetForRename("/notes/a", "x/b.md") == "/x/b");
+}

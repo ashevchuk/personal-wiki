@@ -16,6 +16,7 @@ add_executable(unit_tests
   unit/McpUploadStagingTest.cpp
   unit/McpDownloadTicketsTest.cpp
   unit/McpAttachmentsTest.cpp
+  unit/MarkdownProseTest.cpp
   unit/Base64Test.cpp
   unit/McpProtocolTest.cpp
   unit/SkillDocumentsTest.cpp

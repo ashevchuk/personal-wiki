@@ -22,10 +22,17 @@ code is built, just what you'll notice as someone using or running it.
 - **Saving a document is all-or-nothing.** A save either lands
   completely or not at all — there's no state where a half-written file
   is left on disk.
-- **Renaming or moving a document keeps its history, and fixes up links
-  to it automatically.** Any other document that links to it gets its
-  link rewritten to the new location; its version history carries over
-  too.
+- **Renaming or moving a document or a folder keeps history and fixes
+  up links automatically.** In every document, these are rewritten to the
+  new location: `[[wiki-links]]` (with or without `.md`, labels kept),
+  markdown links to the document (`d/notes/foo`, `/d/notes/foo.md`,
+  `notes/foo.md`, `#anchors` kept), links to its attachments
+  (`assets/notes/foo.assets/…`, `notes/foo.assets/…`, with or without a
+  leading `/`), reference definitions (`[id]: …`) and, for a folder move,
+  `folder:` lines of ` ```query ` blocks. Percent-encoded links stay
+  encoded. Code is never touched: fenced blocks and `inline code` are left
+  as written, and `[[...]]` inside code is not a link anywhere (rendering,
+  backlinks). Indented code blocks (four spaces) count as text.
 - **If you edit vault files directly** (a text editor, `git pull`, a
   sync tool) while `wiki-server` is running, it usually notices within
   about a second and updates search automatically. This is best-effort,

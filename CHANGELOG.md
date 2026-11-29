@@ -8,6 +8,22 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+### Fixed
+
+- Moving a document corrupted attachment links: a new path containing the
+  old one (`notes/foo` → `archive/notes/foo`) produced
+  `assets/archive/archive/notes/foo.assets/…`, and links to another
+  document's attachments with a similar path (`subnotes/foo.assets/…`)
+  were rewritten too. Link destinations are now matched by path prefix in
+  a single pass.
+- A document or folder move now also rewrites markdown links to the moved
+  documents (`d/…`, `/d/…`, vault-relative `….md`), reference definitions
+  and, for a folder, `folder:` lines in query blocks; percent-encoded links
+  stay encoded.
+- `[[wiki-links]]` and links inside fenced code blocks and inline code are
+  no longer rewritten by a move, rendered as links or counted as
+  backlinks.
+
 ### Added
 
 - MCP: `list_attachments` lists the attached files of one document or of

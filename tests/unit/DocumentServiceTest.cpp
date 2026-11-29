@@ -779,3 +779,58 @@ TEST_CASE("rewritesForModelFacingMove refuses a move that would touch a skill",
                     vault::DocumentNotFoundError);
   REQUIRE(svc.get("skills/deploy.md").body == "Read [[notes/linked]].\n");
 }
+
+TEST_CASE("DocumentService::rename rewrites every link form exactly once and nothing else",
+          "[DocumentService]") {
+  TempEnv env;
+  index::Database db(env.dbPath());
+  db.migrate();
+  index::IndexUpdater indexUpdater(db);
+  index::SnapshotStore snapshots(db);
+  vault::VaultRepository repo(env.vaultRoot());
+  vault::DocumentService svc(repo, indexUpdater, snapshots);
+
+  const auto create = [&](const std::string& path, const std::string& body) {
+    vault::DocumentInput input;
+    input.title = path;
+    input.body = body;
+    svc.create(path, input);
+  };
+  create("notes/foo.md", "![self](foo.assets/a.png) ![abs](assets/notes/foo.assets/a.png)\n");
+  create("subnotes/foo.md", "decoy\n");
+  create("other/foo.md", "decoy\n");
+  create("notes/linker.md",
+         "A ![x](assets/notes/foo.assets/a.png)\n"
+         "A2 ![x](/assets/notes/foo.assets/a.png)\n"
+         "A3 [x](notes/foo.assets/a%20b.pdf)\n"
+         "B ![y](assets/subnotes/foo.assets/b.png) ![z](foo.assets/c.png)\n"
+         "C `[[notes/foo]]` `[x](d/notes/foo)`\n"
+         "```\n[[notes/foo]] ![x](assets/notes/foo.assets/a.png)\n```\n"
+         "D [md](d/notes/foo) [md2](d/notes/foo.md#Part) [md3](notes/foo.md) "
+         "[md4](/d/notes/foo) [enc](d/notes/f%6Fo)\n"
+         "E [[notes/foo|label]] [[notes/foo.md]] [[notes/foo#Section]]\n"
+         "F [[subnotes/foo]] [o](d/other/foo)\n"
+         "G [ref][r]\n\n[r]: assets/notes/foo.assets/a.png \"t\"\n");
+
+  svc.rename("notes/foo.md", "archive/notes/foo.md");
+
+  REQUIRE(svc.get("notes/linker.md").body ==
+          "A ![x](assets/archive/notes/foo.assets/a.png)\n"
+          "A2 ![x](/assets/archive/notes/foo.assets/a.png)\n"
+          "A3 [x](archive/notes/foo.assets/a%20b.pdf)\n"
+          "B ![y](assets/subnotes/foo.assets/b.png) ![z](foo.assets/c.png)\n"
+          "C `[[notes/foo]]` `[x](d/notes/foo)`\n"
+          "```\n[[notes/foo]] ![x](assets/notes/foo.assets/a.png)\n```\n"
+          "D [md](d/archive/notes/foo) [md2](d/archive/notes/foo.md#Part) "
+          "[md3](archive/notes/foo.md) [md4](/d/archive/notes/foo) [enc](d/archive/notes/foo)\n"
+          "E [[archive/notes/foo|label]] [[archive/notes/foo.md]] [[notes/foo#Section]]\n"
+          "F [[subnotes/foo]] [o](d/other/foo)\n"
+          "G [ref][r]\n\n[r]: assets/archive/notes/foo.assets/a.png \"t\"\n");
+  REQUIRE(svc.get("archive/notes/foo.md").body ==
+          "![self](foo.assets/a.png) ![abs](assets/archive/notes/foo.assets/a.png)\n");
+
+  svc.rename("archive/notes/foo.md", "archive/notes/bar.md");
+  REQUIRE(svc.get("archive/notes/bar.md").body ==
+          "![self](bar.assets/a.png) ![abs](assets/archive/notes/bar.assets/a.png)\n");
+  REQUIRE(svc.get("notes/linker.md").body.find("![z](foo.assets/c.png)") != std::string::npos);
+}

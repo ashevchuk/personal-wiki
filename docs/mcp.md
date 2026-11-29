@@ -159,8 +159,10 @@ more tools:
   not found.
 - **move_document**(path, new_path) — moves or renames a document, the
   same operation as the web UI's move: its `<stem>.assets/` folder moves
-  with it, `[[wiki-link]]`s and attachment links in other documents are
-  rewritten to the new path, and its id and history are kept. `path` must
+  with it, links to it and its attachments in every document are
+  rewritten to the new path (the full list is in
+  [`behavior.md`](behavior.md); code is left alone), and its id and
+  history are kept. `path` must
   be the document's exact path; `new_path` gets `.md` appended if
   missing. Fails if a document exists at `new_path`, for a path outside
   the vault, hidden or inside an `.assets/` folder, and for a skill

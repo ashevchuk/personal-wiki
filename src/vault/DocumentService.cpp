@@ -2,6 +2,7 @@
 #include "index/CalendarQueries.h"
 
 #include "util/Excerpt.h"
+#include "util/MarkdownProse.h"
 #include "util/Time.h"
 #include "util/Uuid.h"
 #include "util/WikiLinks.h"
@@ -44,42 +45,47 @@ std::string assetsDirFor(const std::string& docPath) {
   return (p.parent_path() / (p.stem().string() + ".assets")).generic_string();
 }
 
-void replaceAll(std::string& s, const std::string& from, const std::string& to) {
-  if (from.empty() || from == to) return;
-  size_t pos = 0;
-  while ((pos = s.find(from, pos)) != std::string::npos) {
-    s.replace(pos, from.size(), to);
-    pos += to.size();
-  }
+std::optional<std::string> replacePrefix(const std::string& s, const std::string& from,
+                                         const std::string& to) {
+  if (s.compare(0, from.size(), from) != 0) return std::nullopt;
+  return to + s.substr(from.size());
 }
 
-// App-inserted attachment hrefs are `assets/{vault-rel}/file` relative
-// to <base>. Vault-relative markdown hrefs `](notes/foo.assets/…)` and,
-// in the renamed document only, same-directory `](foo.assets/…)` are
-// rewritten too. Stem-relative replacement is NOT applied globally —
-// `](foo.assets/x)` in another folder means that folder's own assets.
-std::string rewriteAssetHrefs(std::string body, const std::string& oldPath,
-                              const std::string& newPath, bool isRenamedDoc) {
-  const std::string oldAssets = assetsDirFor(oldPath);
-  const std::string newAssets = assetsDirFor(newPath);
-  if (oldAssets != newAssets) {
-    replaceAll(body, "assets/" + oldAssets + "/", "assets/" + newAssets + "/");
-    replaceAll(body, oldAssets + "/", newAssets + "/");
-    if (isRenamedDoc) {
-      const std::string oldStem = fs::path(oldPath).stem().string();
-      const std::string newStem = fs::path(newPath).stem().string();
-      if (oldStem != newStem) {
-        replaceAll(body, "](" + oldStem + ".assets/", "](" + newStem + ".assets/");
-      }
-    }
+// The new form of one link destination path that points at the moved
+// document or into its .assets/ folder: app-inserted `assets/<doc>.assets/…`,
+// vault-relative `<doc>.assets/…`, the `d/<doc>` route (".md" kept as
+// written) and a vault-relative `<doc>.md`, each with or without a leading
+// '/'. In the moved document itself, a same-directory `<stem>.assets/…`
+// follows a stem change; elsewhere it means that folder's own document.
+std::optional<std::string> movedDocumentHref(const std::string& href, const std::string& oldPath,
+                                             const std::string& newPath, bool isRenamedDoc) {
+  const size_t slashes = href.find_first_not_of('/');
+  if (slashes == std::string::npos) return std::nullopt;
+  const std::string lead = href.substr(0, slashes);
+  const std::string rest = href.substr(slashes);
+  const std::string oldAssets = assetsDirFor(oldPath) + "/";
+  const std::string newAssets = assetsDirFor(newPath) + "/";
+
+  if (auto r = replacePrefix(rest, "assets/" + oldAssets, "assets/" + newAssets)) return lead + *r;
+  if (auto r = replacePrefix(rest, oldAssets, newAssets)) return lead + *r;
+  if (rest.rfind("d/", 0) == 0 && util::normalizeWikiLinkTarget(rest.substr(2)) == oldPath) {
+    return lead + "d/" + util::wikiLinkTargetForRename(rest.substr(2), newPath);
   }
-  return body;
+  if (rest == oldPath) return lead + newPath;
+  if (isRenamedDoc && lead.empty()) {
+    const std::string oldStemAssets = fs::path(oldPath).stem().string() + ".assets/";
+    const std::string newStemAssets = fs::path(newPath).stem().string() + ".assets/";
+    if (auto r = replacePrefix(rest, oldStemAssets, newStemAssets)) return *r;
+  }
+  return std::nullopt;
 }
 
 std::string rewriteBodyForRename(const std::string& body, const std::string& oldPath,
                                  const std::string& newPath, bool isRenamedDoc) {
-  return rewriteAssetHrefs(util::rewriteWikiLinkTargets(body, oldPath, newPath), oldPath,
-                           newPath, isRenamedDoc);
+  return util::rewriteLinkDestinations(
+      util::rewriteWikiLinkTargets(body, oldPath, newPath), [&](const std::string& href) {
+        return movedDocumentHref(href, oldPath, newPath, isRenamedDoc);
+      });
 }
 
 }  // namespace

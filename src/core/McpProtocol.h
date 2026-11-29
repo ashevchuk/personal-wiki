@@ -111,8 +111,9 @@ inline constexpr const char* kCompleteTaskDescription =
     "run_query with \"tasks: overdue\" or \"tasks: open\" to find tasks, and "
     "update_document with done \"\" to reopen one.";
 inline constexpr const char* kMoveDocumentDescription =
-    "Move or rename a document. Its attachments move with it, and [[wiki-link]]s and "
-    "attachment links in other documents are rewritten to the new path; its id and "
+    "Move or rename a document. Its attachments move with it, and [[wiki-link]]s, "
+    "markdown links and attachment links in every document (outside code) are rewritten "
+    "to the new path; its id and "
     "history are kept. Fails if a document exists at new_path.";
 inline constexpr const char* kMoveDocumentSkillRefusal =
     " Also fails for a skill document and for a document a skill links to.";

@@ -140,8 +140,10 @@ sequenceDiagram
 
 Deletes are soft: the document and its `.assets/` folder move to `.trash/`
 at the same relative path. Renames and moves re-path the existing index row
-(so history survives) and rewrite inbound `[[wiki-links]]` and asset
-references in other documents.
+(so history survives) and rewrite inbound `[[wiki-links]]`, `d/` and
+vault-relative markdown links, attachment links and (folder moves) query
+`folder:` lines, outside code only (`util/MarkdownProse`: one prose/code
+split shared by rewriting, backlink extraction and rendering).
 
 ### Keeping the index current
 
@@ -308,7 +310,7 @@ already has filesystem access to the vault.
 
 ```mermaid
 flowchart LR
-    md["markdown body"] --> wl["rewriteWikiLinksToMarkdownLinks<br/>[[target|label]] → [label](d/target)"]
+    md["markdown body"] --> wl["rewriteWikiLinksToMarkdownLinks<br/>[[target|label]] → [label](d/target)<br/>outside code"]
     wl --> yt["rewriteYouTubeEmbeds<br/>URL → ![](youtube-embed:ID)"]
     yt --> md4c["md4c → HTML<br/>NOHTMLBLOCKS / NOHTMLSPANS"]
     md4c --> sub["post-substitution<br/>youtube-embed img → iframe<br/>mermaid code → pre.mermaid<br/>query code → pre.query"]

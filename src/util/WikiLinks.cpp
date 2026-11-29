@@ -1,5 +1,7 @@
 #include "util/WikiLinks.h"
 
+#include "util/MarkdownProse.h"
+
 #include <algorithm>
 #include <cctype>
 #include <optional>
@@ -90,7 +92,7 @@ std::string displayTargetForRename(std::string_view rawTrimmed,
 }
 
 template <typename Map>
-std::string rewriteWikiLinksMapped(std::string_view markdown, Map&& mapNormalized) {
+std::string rewriteWikiLinksMappedInProse(std::string_view markdown, Map&& mapNormalized) {
   std::string out;
   out.reserve(markdown.size());
   size_t pos = 0;
@@ -132,6 +134,15 @@ std::string rewriteWikiLinksMapped(std::string_view markdown, Map&& mapNormalize
   return out;
 }
 
+std::string wikiLinksToMarkdownLinksInProse(std::string_view markdown);
+
+template <typename Map>
+std::string rewriteWikiLinksMapped(std::string_view markdown, Map&& mapNormalized) {
+  return mapMarkdownProse(markdown, [&](std::string_view prose) {
+    return rewriteWikiLinksMappedInProse(prose, mapNormalized);
+  });
+}
+
 std::string ensureTrailingSlash(std::string_view p) {
   std::string s(p);
   while (!s.empty() && s.back() == '/') s.pop_back();
@@ -143,15 +154,31 @@ std::string ensureTrailingSlash(std::string_view p) {
 
 std::vector<std::string> extractWikiLinkTargets(std::string_view markdown) {
   std::vector<std::string> targets;
-  for (auto& link : scanRawLinks(markdown)) {
-    if (std::find(targets.begin(), targets.end(), link.target) == targets.end()) {
-      targets.push_back(std::move(link.target));
+  for (const auto& seg : splitMarkdownSegments(markdown)) {
+    if (seg.kind != MarkdownSegment::Kind::kProse) continue;
+    for (auto& link : scanRawLinks(seg.text)) {
+      if (std::find(targets.begin(), targets.end(), link.target) == targets.end()) {
+        targets.push_back(std::move(link.target));
+      }
     }
   }
   return targets;
 }
 
+std::string normalizeWikiLinkTarget(std::string_view raw) { return normalizeTarget(raw); }
+
+std::string wikiLinkTargetForRename(std::string_view rawTarget,
+                                    std::string_view newNormalizedPath) {
+  return displayTargetForRename(trim(rawTarget), newNormalizedPath);
+}
+
 std::string rewriteWikiLinksToMarkdownLinks(std::string_view markdown) {
+  return mapMarkdownProse(markdown, wikiLinksToMarkdownLinksInProse);
+}
+
+namespace {
+
+std::string wikiLinksToMarkdownLinksInProse(std::string_view markdown) {
   std::string out;
   out.reserve(markdown.size());
   size_t pos = 0;
@@ -206,6 +233,8 @@ std::string rewriteWikiLinksToMarkdownLinks(std::string_view markdown) {
   }
   return out;
 }
+
+}  // namespace
 
 std::string rewriteWikiLinkTargets(std::string_view markdown,
                                    std::string_view oldNormalizedPath,
