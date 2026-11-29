@@ -26,11 +26,16 @@ Add this to `claude_desktop_config.json` (macOS:
 }
 ```
 
-`cwd` must point at the directory holding `config.toml` — the same one
-`wiki-server` uses. `wiki-mcp` looks for that file relative to its
-current working directory, just like `wiki-server` does. If
-`config.toml` is missing there, it falls back to `config.example.toml`'s
-defaults.
+`cwd` must point at the directory holding `config.toml`, the same one
+`wiki-server` uses: `wiki-mcp` reads `config.toml` from its working
+directory (falling back to `config.example.toml`) and has no option for
+another path.
+
+Claude Code has no `cwd` setting, so start it through a shell:
+
+```sh
+claude mcp add personal-wiki -- sh -c 'cd /opt/wiki && exec bin/wiki-mcp'
+```
 
 If you're running the whole app in Docker instead of natively (see
 [`docs/docker.md`](docker.md)), the `command` above won't work as-is —

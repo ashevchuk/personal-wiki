@@ -49,9 +49,13 @@ sudo ./wiki-install.sh
 ```
 
 The script picks the tarball for `uname -m`, checks it against
-`SHA256SUMS`, swaps `bin/` and `static/` atomically, installs the systemd
-unit and runs `--create-admin`. Options: `--version=vX.Y.Z` (default:
-latest), `--yes` (no overwrite prompt), `--skip-admin`.
+`SHA256SUMS`, installs into `/opt/wiki` (creating `config.toml` from the
+example and a `wiki` system user), installs and starts the systemd unit
+and runs `--create-admin`. Options: `--version=vX.Y.Z` (default: latest),
+`--install-root=DIR`, `--yes` (no overwrite prompt), `--skip-admin`.
+
+The server then listens on `127.0.0.1:8080` only. To open it from another
+machine, see [Public access and TLS](#public-access-and-tls).
 
 **From a dev machine over SSH:**
 
@@ -64,8 +68,15 @@ See [`wiki-ops.md`](wiki-ops.md#deploy) for `--release-tag`.
 
 ## Path A — Native build, on the device
 
-Requirements: a C++20 compiler (GCC 10 or newer), CMake 3.21+, Ninja, git,
-curl, Python 3 (tests only), a kernel with inotify.
+Requirements: a C++20 compiler (GCC 10 or newer), CMake 3.21+, Ninja and
+the tools vcpkg needs. On Debian/Ubuntu:
+
+```sh
+sudo apt install build-essential cmake ninja-build git curl zip unzip tar \
+  pkg-config perl ca-certificates python3
+```
+
+Python 3 is used only by the tests.
 
 ```sh
 git clone https://github.com/ashevchuk/personal-wiki.git wiki && cd wiki
@@ -189,6 +200,10 @@ sudo -u wiki ./bin/wiki-server --create-admin
 
 It asks for a username and password without echo. Running it again
 replaces both; this is also the only way to recover a lost password.
+
+After the service starts (next section), the wiki answers on
+`http://127.0.0.1:8080` on the device itself. To open it from another
+machine, see [Public access and TLS](#public-access-and-tls).
 
 ## systemd
 

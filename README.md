@@ -39,8 +39,8 @@ browser:
 **Storage and search**
 
 - Each document is a `.md` file with YAML front matter (`title`, `tags`,
-  `visibility`, `type`). The SQLite index is rebuilt from the vault on
-  startup.
+  `visibility`, `type`) in the vault, a plain directory (`./vault_data` by
+  default). The SQLite search index is rebuilt from it on startup.
 - Full-text search: FTS5 with prefix matching, `bm25()` ranking, tag and
   type filters.
 - Optional semantic search, blended with full-text ranking: `beet soup`
@@ -85,6 +85,16 @@ browser:
 
 ## Quick start
 
+Requirements (Debian/Ubuntu package names):
+
+```sh
+sudo apt install build-essential cmake ninja-build git curl zip unzip tar \
+  pkg-config perl ca-certificates python3
+```
+
+The first build compiles all dependencies (Drogon, OpenSSL, …) and takes
+a while; later builds are incremental.
+
 ```sh
 git clone https://github.com/ashevchuk/personal-wiki.git wiki && cd wiki
 
@@ -103,10 +113,13 @@ cp config.example.toml config.toml
 ./build/wiki-server                  # http://127.0.0.1:8080
 ```
 
-There is one admin account. Running `--create-admin` again replaces its
-username and password.
+Open `http://127.0.0.1:8080` and sign in with that account. Documents are
+saved as `.md` files under `./vault_data`; existing markdown files copied
+there are picked up automatically (as private unless their front matter
+says `visibility: public`). There is one admin account; running
+`--create-admin` again replaces its username and password.
 
-With Docker:
+With Docker, in the cloned repository (first `git clone` line above):
 
 ```sh
 mkdir -p vault_data
@@ -115,7 +128,8 @@ docker compose exec wiki wiki-server --create-admin
 ```
 
 Without building anything: `tools/wiki-install.sh` installs a release
-binary on the device. See [Deployment](docs/sbc-deployment.md).
+binary on the device. See
+[Path C](docs/sbc-deployment.md#path-c--download-a-prebuilt-release-binary).
 
 ## Connecting Claude (MCP)
 
@@ -133,7 +147,8 @@ binary on the device. See [Deployment](docs/sbc-deployment.md).
 }
 ```
 
-Read tools: `search_documents`, `get_document` (with outgoing links and
+`wiki-mcp` reads the index that `wiki-server` builds, so start
+`wiki-server` at least once first. Read tools: `search_documents`, `get_document` (with outgoing links and
 backlinks), `list_tags`, `list_documents`, `run_query`,
 `get_calendar_events`. Write tools, enabled by `[mcp].write_access`:
 `create_document`, `update_document`, `attach_file`, `complete_task`.
