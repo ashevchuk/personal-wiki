@@ -14,6 +14,8 @@ add_executable(unit_tests
   unit/AttachmentServiceTest.cpp
   unit/AttachToDocumentTest.cpp
   unit/McpUploadStagingTest.cpp
+  unit/McpDownloadTicketsTest.cpp
+  unit/McpAttachmentsTest.cpp
   unit/Base64Test.cpp
   unit/McpProtocolTest.cpp
   unit/SkillDocumentsTest.cpp
@@ -52,6 +54,7 @@ add_executable(unit_tests
   ${CMAKE_SOURCE_DIR}/src/auth/CidrMatch.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/Crypto.cpp
   ${CMAKE_SOURCE_DIR}/src/auth/McpRemoteConfig.cpp
+  ${CMAKE_SOURCE_DIR}/src/auth/McpDownloadTickets.cpp
   # CertWatcher is server/-only (same OpenSSL-but-no-Drogon shape as the
   # auth/-only files just above) — cheap to compile straight into the
   # test binary rather than standing up a whole second library.

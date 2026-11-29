@@ -1,5 +1,6 @@
 #include "mcp/McpServer.h"
 
+#include "core/McpAttachments.h"
 #include "core/McpProtocol.h"
 #include "core/McpSkills.h"
 #include "embeddings/EmbeddingProviderFactory.h"
@@ -458,10 +459,11 @@ tool_handler makeSearchDocumentsHandler(index::FtsSearch& search,
 }
 
 tool_handler makeGetDocumentHandler(vault::DocumentService& documents,
+                                            vault::AttachmentService& attachments,
                                             index::IndexUpdater& indexUpdater,
                                             index::GraphQueries& graph,
                                             bool includePrivate) {
-  return [&documents, &indexUpdater, &graph, includePrivate](
+  return [&documents, &attachments, &indexUpdater, &graph, includePrivate](
              const json& params) -> json {
     if (!params.contains("id_or_path") || !params["id_or_path"].is_string()) {
       throw mcp_exception(error_code::invalid_params,
@@ -522,6 +524,7 @@ tool_handler makeGetDocumentHandler(vault::DocumentService& documents,
       }
       out += "\n";
     }
+    out += attachmentsLine(listAttachmentsOf(attachments, record->path));
 
     out += "\n---\n\n";
     out += record->body;
@@ -641,6 +644,114 @@ tool_handler makeGetCalendarEventsHandler(index::CalendarQueries& calendarQuerie
                                  {"status", ev.status}});
     }
     return textContent(arr.dump(2));
+  };
+}
+
+std::optional<long long> optionalNumberParam(const json& params, const char* key) {
+  if (!params.contains(key)) return std::nullopt;
+  if (!params[key].is_number()) {
+    throw mcp_exception(error_code::invalid_params, std::string(kInvalidToolArguments));
+  }
+  return params[key].get<long long>();
+}
+
+std::optional<std::string> optionalStringParam(const json& params, const char* key) {
+  if (!params.contains(key)) return std::nullopt;
+  if (!params[key].is_string()) {
+    throw mcp_exception(error_code::invalid_params, std::string(kInvalidToolArguments));
+  }
+  return params[key].get<std::string>();
+}
+
+json attachmentToJson(const std::string& documentPath, const vault::AttachmentInfo& info) {
+  return json{{"document", documentPath},
+              {"path", info.relativePath},
+              {"mimeType", info.mimeType},
+              {"size", info.size}};
+}
+
+tool_handler makeListAttachmentsHandler(index::FtsSearch& search,
+                                        vault::DocumentService& documents,
+                                        vault::AttachmentService& attachments,
+                                        bool includePrivate) {
+  return [&search, &documents, &attachments, includePrivate](const json& params) -> json {
+    const auto path = optionalStringParam(params, "path");
+    const auto folder = optionalStringParam(params, "folder");
+    if (path && folder) {
+      throw mcp_exception(error_code::invalid_params, "pass either path or folder, not both");
+    }
+
+    json out;
+    json arr = json::array();
+    if (path) {
+      std::optional<vault::DocumentRecord> doc;
+      try {
+        doc = documents.get(*path);
+      } catch (const vault::DocumentNotFoundError&) {
+      } catch (const vault::PathTraversalError&) {
+      }
+      if (!doc || !isVisibleTo(doc->frontMatter.visibility, includePrivate)) {
+        throw mcp_exception(error_code::invalid_params, "document not found: " + *path);
+      }
+      for (const auto& info : listAttachmentsOf(attachments, doc->path)) {
+        arr.push_back(attachmentToJson(doc->path, info));
+      }
+      out["attachments"] = std::move(arr);
+      return textContent(out.dump(2));
+    }
+
+    const int limit = clampToolLimit(optionalNumberParam(params, "limit").value_or(50), 50);
+    const int offset = clampToolOffset(optionalNumberParam(params, "offset").value_or(0));
+    const AttachmentPage page = listAttachmentsInFolder(search, attachments, folder.value_or(""),
+                                                        limit, offset, includePrivate);
+    for (const auto& a : page.attachments) arr.push_back(attachmentToJson(a.documentPath, a.info));
+    out["attachments"] = std::move(arr);
+    out["documents_scanned"] = page.documentsScanned;
+    if (page.nextOffset) out["next_offset"] = *page.nextOffset;
+    return textContent(out.dump(2));
+  };
+}
+
+constexpr std::string_view kStdioBinaryHint =
+    "Binary content is not returned inline: pass dest_path (an absolute path on this machine "
+    "that does not exist yet) to save the file, then open it with a local tool.";
+
+tool_handler makeGetAttachmentHandler(const vault::VaultRepository& vault,
+                                      vault::DocumentService& documents,
+                                      vault::AttachmentService& attachments,
+                                      bool includePrivate) {
+  return [&vault, &documents, &attachments, includePrivate](const json& params) -> json {
+    const auto path = optionalStringParam(params, "path");
+    if (!path || path->empty()) throw mcp_exception(error_code::invalid_params, "missing 'path'");
+    const auto offset = optionalNumberParam(params, "offset");
+    const auto length = optionalNumberParam(params, "length");
+    const auto destPath = optionalStringParam(params, "dest_path");
+
+    const auto attachment =
+        findReadableAttachment(vault, documents, attachments, *path, includePrivate);
+    if (!attachment) {
+      throw mcp_exception(error_code::invalid_params, "attachment not found: " + *path);
+    }
+
+    if (destPath) {
+      if (offset || length) {
+        throw mcp_exception(error_code::invalid_params,
+                            "dest_path saves the whole file; drop offset and length");
+      }
+      copyAttachmentToNewFile(*attachment, *destPath);
+      return textContent("Saved " + attachment->info.relativePath + " to " + *destPath + " (" +
+                         std::to_string(attachment->info.size) + " bytes, " +
+                         attachment->info.mimeType + ")");
+    }
+
+    const AttachmentContent content =
+        readAttachmentForModel(*attachment, offset, length, kStdioBinaryHint);
+    json result = textContent(content.text);
+    if (content.imageBase64) {
+      result.push_back(
+          json{{"type", "image"}, {"data", *content.imageBase64}, {"mimeType", content.imageMimeType}});
+    }
+    return result;
   };
 }
 
@@ -923,10 +1034,11 @@ tool_handler makeAttachFileHandler(vault::DocumentService& documents,
 void runServer(const std::string& serverName, const std::string& serverVersion,
                index::FtsSearch& search, index::NavQueries& nav,
                index::IndexUpdater& indexUpdater, vault::DocumentService& documents,
-               vault::AttachmentService& attachments, index::McpAuditLog& auditLog,
-               index::QueryBlocks& queryBlocks, index::CalendarQueries& calendarQueries,
-               index::GraphQueries& graph, const vault::SkillCatalog& skills,
-               bool includePrivate, bool writeAccess, const config::AppConfig& cfg) {
+               vault::AttachmentService& attachments, const vault::VaultRepository& vault,
+               index::McpAuditLog& auditLog, index::QueryBlocks& queryBlocks,
+               index::CalendarQueries& calendarQueries, index::GraphQueries& graph,
+               const vault::SkillCatalog& skills, bool includePrivate, bool writeAccess,
+               const config::AppConfig& cfg) {
   LazyEmbeddingProvider lazyProvider(indexUpdater, cfg);
 
   server srv(serverName, serverVersion);
@@ -952,12 +1064,13 @@ void runServer(const std::string& serverName, const std::string& serverVersion,
               "its vault-relative path or its id (uuid). Includes its "
               "direct [[wiki-link]] neighbors: Links (outgoing) and "
               "Backlinks (other documents linking to this one) -- follow "
-              "one with another get_document call.")
+              "one with another get_document call -- and its Attachments "
+              "(read one with get_attachment).")
           .with_string_param("id_or_path", "Document path or id", true)
           .build();
   srv.register_tool(
       getDocumentTool,
-      makeGetDocumentHandler(documents, indexUpdater, graph, includePrivate));
+      makeGetDocumentHandler(documents, attachments, indexUpdater, graph, includePrivate));
 
   tool listTagsTool =
       tool_builder("list_tags")
@@ -1007,6 +1120,45 @@ void runServer(const std::string& serverName, const std::string& serverVersion,
           .build();
   srv.register_tool(getCalendarEventsTool,
                      makeGetCalendarEventsHandler(calendarQueries, includePrivate));
+
+  tool listAttachmentsTool =
+      tool_builder("list_attachments")
+          .with_description(
+              "List attached files (path, MIME type, size) of one document "
+              "(path), or of every document under a folder (folder, or "
+              "neither for the whole vault). The folder form pages over "
+              "documents, not files: pass next_offset as offset to continue.")
+          .with_string_param("path", "Vault-relative path of one document", false)
+          .with_string_param("folder", "Path prefix, e.g. \"sources/\"", false)
+          .with_number_param("limit", "Documents per page (default 50, at most 200)", false)
+          .with_number_param("offset", "Document offset (default 0)", false)
+          .build();
+  srv.register_tool(listAttachmentsTool,
+                     makeListAttachmentsHandler(search, documents, attachments, includePrivate));
+
+  tool getAttachmentTool =
+      tool_builder("get_attachment")
+          .with_description(
+              "Read one attached file by its path (as list_attachments or "
+              "get_document's Attachments give it). Text files come back as "
+              "text, 64 KiB per call by default (offset/length in bytes, at "
+              "most 1 MiB; the reply gives the next offset). PNG/JPEG/GIF/WebP "
+              "images up to 5 MiB come back as an image. For anything else "
+              "(PDF, archives, office files) pass dest_path: an absolute path "
+              "on THIS machine that does not exist yet; the file is copied "
+              "there, never through the model, and an existing file is never "
+              "replaced.")
+          .with_string_param("path", "Attachment path, e.g. \"notes/foo.assets/paper.pdf\"",
+                             true)
+          .with_number_param("offset", "Text files: first byte to read (default 0)", false)
+          .with_number_param("length", "Text files: bytes to read (default 65536, at most 1 MiB)",
+                             false)
+          .with_string_param("dest_path",
+                             "Absolute local path to save the whole file to (must not exist)",
+                             false)
+          .build();
+  srv.register_tool(getAttachmentTool,
+                     makeGetAttachmentHandler(vault, documents, attachments, includePrivate));
 
   // Absent from tools/list entirely when writeAccess is false — not
   // registered-but-erroring. An MCP client asking "what can you do"

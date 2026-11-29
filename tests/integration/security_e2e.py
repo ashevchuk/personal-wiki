@@ -1400,6 +1400,189 @@ def run_mcp_input_checks(anon, admin, csrf, mcp_token, mcp_bin, sandbox):
           f"answers={answers!r}")
 
 
+def run_mcp_attachment_checks(admin, anon, csrf, mcp_auth, mcp_bin, sandbox):
+    """list_attachments / get_attachment / get_attachment_begin on both
+    transports: content by kind, the owning document's visibility, and the
+    one-shot download URL with its gates."""
+    csrf_hdr = {"X-CSRF-Token": csrf}
+    text_bytes = "Ingest source: жовтий\n".encode()
+    png_bytes = b"\x89PNG\r\n\x1a\n-attachment-png"
+    pdf_bytes = b"%PDF-1.7\n\x00\x01binary-pdf-body"
+    assets = {}
+    for doc, visibility in (("sources/att-pub.md", "public"), ("sources/att-priv.md", "private")):
+        status, _, body = admin.post_json(
+            "/api/documents", {"path": doc, "title": doc, "visibility": visibility,
+                               "body": "source\n"}, headers=csrf_hdr)
+        check(f"web admin creates {doc}", status in (200, 201), f"got {status} body={body[:200]!r}")
+    for doc, name, data in (("sources/att-pub.md", "notes.txt", text_bytes),
+                            ("sources/att-pub.md", "shot.png", png_bytes),
+                            ("sources/att-pub.md", "paper.pdf", pdf_bytes),
+                            ("sources/att-priv.md", "secret.txt", b"zq-private-attachment\n")):
+        status, _, body = admin.upload(f"/api/attachments/{doc}", name, data, headers=csrf_hdr)
+        assets[name] = json.loads(body).get("path") if status in (200, 201) else None
+        check(f"web admin attaches {name} to {doc}", assets[name] is not None,
+              f"got {status} body={body[:200]!r}")
+
+    def remote(name, arguments):
+        _, _, raw = anon.post_json(
+            "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                     "params": {"name": name, "arguments": arguments}}, headers=mcp_auth)
+        return json.loads(raw).get("result") or {}
+
+    def first_text(result):
+        return (result.get("content") or [{}])[0].get("text", "")
+
+    _, _, raw = anon.post_json("/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+                               headers=mcp_auth)
+    names = {t["name"] for t in json.loads(raw)["result"]["tools"]}
+    check("remote tools/list has list_attachments, get_attachment, get_attachment_begin",
+          {"list_attachments", "get_attachment", "get_attachment_begin"} <= names,
+          f"tools={sorted(names)}")
+
+    doc_text = first_text(remote("get_document", {"id_or_path": "sources/att-pub.md"}))
+    check("remote get_document lists the document's attachments",
+          all(f"{assets[n]} (" in doc_text for n in ("notes.txt", "shot.png", "paper.pdf")),
+          f"text={doc_text[:400]!r}")
+
+    listed = json.loads(first_text(remote("list_attachments", {"path": "sources/att-pub.md"})))
+    check("remote list_attachments(path) returns the three files with type and size",
+          sorted((a["path"], a["size"]) for a in listed.get("attachments", []))
+          == sorted((assets[n], len(d)) for n, d in (("notes.txt", text_bytes),
+                                                      ("shot.png", png_bytes),
+                                                      ("paper.pdf", pdf_bytes))),
+          f"listed={listed!r}")
+    folder = json.loads(first_text(remote("list_attachments", {"folder": "sources/"})))
+    check("remote list_attachments(folder) includes both documents' attachments",
+          {assets["notes.txt"], assets["secret.txt"]}
+          <= {a["path"] for a in folder.get("attachments", [])}, f"folder={folder!r}")
+
+    text_result = remote("get_attachment", {"path": assets["notes.txt"]})
+    check("remote get_attachment returns a text file as text",
+          text_result.get("isError") is False
+          and first_text(text_result).endswith(text_bytes.decode()),
+          f"result={text_result!r}")
+    image_result = remote("get_attachment", {"path": assets["shot.png"]})
+    image_items = [c for c in image_result.get("content", []) if c.get("type") == "image"]
+    check("remote get_attachment returns a PNG as image content",
+          len(image_items) == 1 and base64.b64decode(image_items[0]["data"]) == png_bytes
+          and image_items[0].get("mimeType") == "image/png", f"result={image_result!r}")
+    pdf_result = remote("get_attachment", {"path": assets["paper.pdf"]})
+    check("remote get_attachment of a PDF returns metadata and points at get_attachment_begin",
+          pdf_result.get("isError") is False and "get_attachment_begin" in first_text(pdf_result)
+          and "binary-pdf-body" not in json.dumps(pdf_result), f"result={pdf_result!r}")
+    dest_result = remote("get_attachment", {"path": assets["notes.txt"],
+                                            "dest_path": os.path.join(sandbox, "remote-copy")})
+    check("remote get_attachment refuses dest_path and writes nothing on the host",
+          dest_result.get("isError") is True
+          and not os.path.exists(os.path.join(sandbox, "remote-copy")),
+          f"result={dest_result!r}")
+    for bad in ("sources/att-pub.md", "sources/att-pub.assets/missing.txt",
+                "../sources/att-pub.assets/notes.txt", ".mcp-uploads/x.assets/y",
+                "sources/att-pub.assets"):
+        for tool in ("get_attachment", "get_attachment_begin"):
+            result = remote(tool, {"path": bad})
+            check(f"remote {tool} of {bad!r} -> not found",
+                  result.get("isError") is True
+                  and first_text(result) == f"attachment not found: {bad}", f"result={result!r}")
+
+    def begin_download(path):
+        text = first_text(remote("get_attachment_begin", {"path": path}))
+        match = re.search(r"download_id: ([0-9a-f-]{36})", text)
+        return match.group(1) if match else None
+
+    download_id = begin_download(assets["paper.pdf"])
+    check("remote get_attachment_begin returns a download_id", download_id is not None)
+    status, hdrs, body = anon.get(f"/mcp/downloads/{download_id}")
+    hdrs = lower_headers(hdrs)
+    check("GET /mcp/downloads/{id} without a token returns the exact bytes",
+          status == 200 and body == pdf_bytes, f"status={status} body={body[:60]!r}")
+    check("download is served as an octet-stream attachment",
+          hdrs.get("content-type", "").startswith("application/octet-stream")
+          and hdrs.get("content-disposition", "").startswith("attachment;"),
+          f"headers={hdrs!r}")
+    status, _, _ = anon.get(f"/mcp/downloads/{download_id}")
+    check("a download id works only once -> 404 on reuse", status == 404, f"got {status}")
+    status, _, _ = anon.get("/mcp/downloads/00000000-0000-4000-8000-000000000000")
+    check("unknown download id -> 404", status == 404, f"got {status}")
+
+    private_id = begin_download(assets["secret.txt"])
+    status, _, body = anon.get(f"/mcp/downloads/{private_id}")
+    check("remote MCP (always admin scope) can download a private document's attachment",
+          status == 200 and body == b"zq-private-attachment\n", f"status={status}")
+
+    blocked_id = begin_download(assets["notes.txt"])
+    status, _, _ = admin.post_json("/api/admin/mcp-remote-config/allowed-cidrs",
+                                   {"cidr": "203.0.113.0/24"}, headers=csrf_hdr)
+    check("add an allowlist entry that excludes this client -> 200", status == 200, f"got {status}")
+    status, _, _ = anon.get(f"/mcp/downloads/{blocked_id}")
+    check("download from outside the allowlist -> 403", status == 403, f"got {status}")
+    admin.delete("/api/admin/mcp-remote-config/allowed-cidrs?cidr=203.0.113.0/24",
+                 headers=csrf_hdr)
+    status, _, body = anon.get(f"/mcp/downloads/{blocked_id}")
+    check("a ticket refused by the allowlist is still usable from inside it",
+          status == 200 and body == text_bytes, f"got {status}")
+
+    deleted_id = begin_download(assets["shot.png"])
+    status, _, _ = admin.delete(f"/api/attachments/{assets['shot.png']}", headers=csrf_hdr)
+    check("web admin deletes the PNG -> 200", status == 200, f"got {status}")
+    status, _, _ = anon.get(f"/mcp/downloads/{deleted_id}")
+    check("download of an attachment deleted after get_attachment_begin -> 404",
+          status == 404, f"got {status}")
+
+    def stdio(cwd, calls):
+        lines = "".join(
+            json.dumps({"jsonrpc": "2.0", "id": i, "method": "tools/call",
+                        "params": {"name": name, "arguments": arguments}}) + "\n"
+            for i, (name, arguments) in enumerate(calls, start=1))
+        proc = subprocess.run([mcp_bin], cwd=cwd, capture_output=True, text=True, timeout=30,
+                              input=lines)
+        out = {}
+        for line in proc.stdout.splitlines():
+            msg = json.loads(line)
+            out[msg.get("id")] = msg.get("result") or {}
+        return [out.get(i, {}) for i in range(1, len(calls) + 1)]
+
+    dest = os.path.join(sandbox, "stdio-paper.pdf")
+    existing = os.path.join(sandbox, "stdio-existing.pdf")
+    with open(existing, "wb") as f:
+        f.write(b"keep")
+    saved, again, clobber, text_reply = stdio(sandbox, [
+        ("get_attachment", {"path": assets["paper.pdf"], "dest_path": dest}),
+        ("get_attachment", {"path": assets["paper.pdf"], "dest_path": dest}),
+        ("get_attachment", {"path": assets["paper.pdf"], "dest_path": existing}),
+        ("get_attachment", {"path": assets["notes.txt"], "offset": 0, "length": 6}),
+    ])
+    with open(dest, "rb") as f:
+        dest_bytes = f.read()
+    check("stdio get_attachment dest_path saves the exact bytes",
+          saved.get("isError") is False and dest_bytes == pdf_bytes, f"reply={saved!r}")
+    with open(existing, "rb") as f:
+        existing_bytes = f.read()
+    check("stdio get_attachment dest_path never replaces an existing file",
+          again.get("isError") is True and clobber.get("isError") is True
+          and existing_bytes == b"keep", f"replies={again!r} {clobber!r}")
+    check("stdio get_attachment reads a text slice and names the next offset",
+          text_reply.get("isError") is False
+          and "Bytes: 0-6 of" in first_text(text_reply)
+          and first_text(text_reply).endswith("Ingest"), f"reply={text_reply!r}")
+
+    public_dir = os.path.join(sandbox, "mcp-public")
+    private_read, missing_read, folder_list, private_list = stdio(public_dir, [
+        ("get_attachment", {"path": assets["secret.txt"]}),
+        ("get_attachment", {"path": "sources/att-priv.assets/none.txt"}),
+        ("list_attachments", {"folder": "sources/"}),
+        ("list_attachments", {"path": "sources/att-priv.md"}),
+    ])
+    check("stdio scope=public: a private document's attachment reads exactly like a missing one",
+          private_read.get("isError") is True
+          and first_text(private_read).replace(assets["secret.txt"], "X")
+          == first_text(missing_read).replace("sources/att-priv.assets/none.txt", "X"),
+          f"replies={private_read!r} {missing_read!r}")
+    check("stdio scope=public: list_attachments never shows a private document's files",
+          "secret.txt" not in json.dumps(folder_list) and "notes.txt" in json.dumps(folder_list)
+          and private_list.get("isError") is True, f"replies={folder_list!r} {private_list!r}")
+
+
 def check_secrets_not_stored(sandbox, secrets, stored_label):
     """No raw credential in the SQLite files: tokens are kept as SHA-256,
     passwords as argon2 hashes."""
@@ -1502,6 +1685,9 @@ def run_checks(sandbox, vault, server_bin):
         "PUT", "/mcp/uploads/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
         body=b"x", headers={"Content-Type": "application/octet-stream"})
     check("anon PUT /mcp/uploads while disabled -> 404 (not 401)",
+          status == 404, f"got {status}")
+    status, _, _ = anon.get("/mcp/downloads/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+    check("anon GET /mcp/downloads while disabled -> 404 (not 401)",
           status == 404, f"got {status}")
     status, _, _ = anon.get("/api/admin/mcp-remote-config")
     check("anon GET mcp-remote-config -> 401", status == 401, f"got {status}")
@@ -2253,6 +2439,7 @@ def run_checks(sandbox, vault, server_bin):
     run_skill_write_guard_checks(admin, anon, csrf, mcp_auth, mcp_bin, sandbox, vault)
     run_mcp_skills_checks(admin, anon, csrf, mcp_auth, mcp_bin, sandbox, vault)
     run_mcp_input_checks(anon, admin, csrf, mcp_token, mcp_bin, sandbox)
+    run_mcp_attachment_checks(admin, anon, csrf, mcp_auth, mcp_bin, sandbox)
 
     status, _, body = admin.post_json(
         "/mcp",

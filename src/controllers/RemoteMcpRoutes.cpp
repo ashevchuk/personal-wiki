@@ -1,12 +1,14 @@
 #include "controllers/RemoteMcpRoutes.h"
 
 #include "auth/ClientIp.h"
+#include "core/McpAttachments.h"
 #include "core/McpProtocol.h"
 #include "core/McpSkills.h"
 #include "core/wikicore.h"
 #include "index/CalendarQueries.h"
 #include "index/QueryBlocks.h"
 #include "util/Base64.h"
+#include "util/ContentDisposition.h"
 #include "vault/AttachToDocument.h"
 #include "vault/McpUploadStaging.h"
 #include "vault/SkillDocuments.h"
@@ -217,7 +219,8 @@ Json::Value buildToolsList(bool writeEnabled) {
     tools.append(toolSchema(
         "get_document",
         "Fetch one document's full markdown body and metadata, by its "
-        "vault-relative path or its id (uuid).",
+        "vault-relative path or its id (uuid), including its Attachments "
+        "(read one with get_attachment).",
         props, {"id_or_path"}));
   }
   {
@@ -263,6 +266,48 @@ Json::Value buildToolsList(bool writeEnabled) {
         "Recurring series are already expanded into concrete per-day "
         "occurrences — one row per occurrence, not one per document.",
         props, {"start", "end"}));
+  }
+  {
+    Json::Value props;
+    props["path"] = stringParam("Vault-relative path of one document");
+    props["folder"] = stringParam("Path prefix, e.g. \"sources/\"");
+    props["limit"] = numberParam("Documents per page (default 50, at most 200)");
+    props["offset"] = numberParam("Document offset (default 0)");
+    tools.append(toolSchema(
+        "list_attachments",
+        "List attached files (path, MIME type, size) of one document (path), "
+        "or of every document under a folder (folder, or neither for the "
+        "whole vault). The folder form pages over documents, not files: pass "
+        "next_offset as offset to continue.",
+        props, {}));
+  }
+  {
+    Json::Value props;
+    props["path"] = stringParam("Attachment path, e.g. \"notes/foo.assets/paper.pdf\"");
+    props["offset"] = numberParam("Text files: first byte to read (default 0)");
+    props["length"] = numberParam("Text files: bytes to read (default 65536, at most 1 MiB)");
+    props["dest_path"] = stringParam("Local save path (stdio wiki-mcp only; rejected here)");
+    tools.append(toolSchema(
+        "get_attachment",
+        "Read one attached file by its path (as list_attachments or "
+        "get_document's Attachments give it). Text files come back as text, "
+        "64 KiB per call by default (offset/length in bytes, at most 1 MiB; "
+        "the reply gives the next offset). PNG/JPEG/GIF/WebP images up to "
+        "5 MiB come back as an image. For anything else (PDF, archives, "
+        "office files) call get_attachment_begin and download the file.",
+        props, {"path"}));
+  }
+  {
+    Json::Value props;
+    props["path"] = stringParam("Attachment path, e.g. \"notes/foo.assets/paper.pdf\"");
+    tools.append(toolSchema(
+        "get_attachment_begin",
+        "Start a download of one attached file of any size. Returns a "
+        "download_id. Then HTTP GET /mcp/downloads/{download_id} on the same "
+        "origin as this MCP endpoint (e.g. curl -o file). That request does "
+        "not need the Bearer token: the id is single-use and expires in 15 "
+        "minutes. The bytes go to the caller's disk, not through the model.",
+        props, {"path"}));
   }
 
   // Absent from the list entirely when write access is off -- not
@@ -428,8 +473,9 @@ Json::Value handleSearchDocuments(FtsSearch& search, const Json::Value& args) {
   return toolTextResult(Json::writeString(writer, arr));
 }
 
-Json::Value handleGetDocument(DocumentService& documents, IndexUpdater& indexUpdater,
-                               GraphQueries& graph, const Json::Value& args) {
+Json::Value handleGetDocument(DocumentService& documents, AttachmentService& attachments,
+                               IndexUpdater& indexUpdater, GraphQueries& graph,
+                               const Json::Value& args) {
   if (!args.isMember("id_or_path") || !args["id_or_path"].isString()) {
     return toolTextResult("missing 'id_or_path'", true);
   }
@@ -487,6 +533,7 @@ Json::Value handleGetDocument(DocumentService& documents, IndexUpdater& indexUpd
     }
     out += "\n";
   }
+  out += mcp::attachmentsLine(mcp::listAttachmentsOf(attachments, record->path));
 
   out += "\n---\n\n";
   out += record->body;
@@ -877,20 +924,149 @@ Json::Value handleAttachFileBegin(DocumentService& documents, McpUploadStaging& 
   }
 }
 
+// Present-but-wrong-type optional arguments get the shared wrong-type error,
+// the same as a jsoncpp type mismatch does in callTool.
+struct InvalidArguments {};
+
+std::optional<long long> optionalNumberArg(const Json::Value& args, const char* key) {
+  if (!args.isMember(key)) return std::nullopt;
+  if (!args[key].isNumeric()) throw InvalidArguments{};
+  return args[key].asInt64();
+}
+
+std::optional<std::string> optionalStringArg(const Json::Value& args, const char* key) {
+  if (!args.isMember(key)) return std::nullopt;
+  if (!args[key].isString()) throw InvalidArguments{};
+  return args[key].asString();
+}
+
+Json::Value attachmentToJson(const std::string& documentPath, const AttachmentInfo& info) {
+  Json::Value j;
+  j["document"] = documentPath;
+  j["path"] = info.relativePath;
+  j["mimeType"] = info.mimeType;
+  j["size"] = static_cast<Json::Int64>(info.size);
+  return j;
+}
+
+std::string prettyJson(const Json::Value& value) {
+  Json::StreamWriterBuilder writer;
+  writer["indentation"] = "  ";
+  return Json::writeString(writer, value);
+}
+
+Json::Value handleListAttachments(FtsSearch& search, DocumentService& documents,
+                                  AttachmentService& attachments, const Json::Value& args) {
+  const auto path = optionalStringArg(args, "path");
+  const auto folder = optionalStringArg(args, "folder");
+  if (path && folder) return toolTextResult("pass either path or folder, not both", true);
+
+  Json::Value out;
+  Json::Value arr(Json::arrayValue);
+  if (path) {
+    std::optional<DocumentRecord> doc;
+    try {
+      doc = documents.get(*path);
+    } catch (const DocumentNotFoundError&) {
+    } catch (const PathTraversalError&) {
+    }
+    if (!doc || (doc->frontMatter.visibility != "public" && !kIncludePrivate)) {
+      return toolTextResult("document not found: " + *path, true);
+    }
+    for (const auto& info : mcp::listAttachmentsOf(attachments, doc->path)) {
+      arr.append(attachmentToJson(doc->path, info));
+    }
+    out["attachments"] = arr;
+    return toolTextResult(prettyJson(out));
+  }
+
+  const int limit = mcp::clampToolLimit(optionalNumberArg(args, "limit").value_or(50), 50);
+  const int offset = mcp::clampToolOffset(optionalNumberArg(args, "offset").value_or(0));
+  const mcp::AttachmentPage page = mcp::listAttachmentsInFolder(
+      search, attachments, folder.value_or(""), limit, offset, kIncludePrivate);
+  for (const auto& a : page.attachments) arr.append(attachmentToJson(a.documentPath, a.info));
+  out["attachments"] = arr;
+  out["documents_scanned"] = page.documentsScanned;
+  if (page.nextOffset) out["next_offset"] = *page.nextOffset;
+  return toolTextResult(prettyJson(out));
+}
+
+constexpr std::string_view kRemoteBinaryHint =
+    "Binary content is not returned inline: call get_attachment_begin with this path, then GET "
+    "/mcp/downloads/{download_id} to save the file.";
+
+Json::Value handleGetAttachment(const VaultRepository& vault, DocumentService& documents,
+                                AttachmentService& attachments, const Json::Value& args) {
+  const auto path = optionalStringArg(args, "path");
+  if (!path || path->empty()) return toolTextResult("missing 'path'", true);
+  const auto offset = optionalNumberArg(args, "offset");
+  const auto length = optionalNumberArg(args, "length");
+  if (optionalStringArg(args, "dest_path")) {
+    return toolTextResult(
+        "dest_path is only available on local stdio wiki-mcp; writing a path on this HTTP "
+        "server would write files on the wiki host. Call get_attachment_begin, then GET "
+        "/mcp/downloads/{download_id}.",
+        true);
+  }
+
+  const auto attachment =
+      mcp::findReadableAttachment(vault, documents, attachments, *path, kIncludePrivate);
+  if (!attachment) return toolTextResult("attachment not found: " + *path, true);
+  try {
+    const mcp::AttachmentContent content =
+        mcp::readAttachmentForModel(*attachment, offset, length, kRemoteBinaryHint);
+    Json::Value result = toolTextResult(content.text);
+    if (content.imageBase64) {
+      Json::Value image;
+      image["type"] = "image";
+      image["data"] = *content.imageBase64;
+      image["mimeType"] = content.imageMimeType;
+      result["content"].append(image);
+    }
+    return result;
+  } catch (const mcp::AttachmentToolError& e) {
+    return toolTextResult(e.what(), true);
+  } catch (const std::filesystem::filesystem_error&) {
+    return toolTextResult("attachment could not be read", true);
+  } catch (const std::exception& e) {
+    return toolTextResult(e.what(), true);
+  }
+}
+
+Json::Value handleGetAttachmentBegin(const VaultRepository& vault, DocumentService& documents,
+                                     AttachmentService& attachments, McpDownloadTickets& tickets,
+                                     const Json::Value& args) {
+  const auto path = optionalStringArg(args, "path");
+  if (!path || path->empty()) return toolTextResult("missing 'path'", true);
+  const auto attachment =
+      mcp::findReadableAttachment(vault, documents, attachments, *path, kIncludePrivate);
+  if (!attachment) return toolTextResult("attachment not found: " + *path, true);
+
+  const std::string id = tickets.issue(attachment->info.relativePath);
+  return toolTextResult(
+      "download_id: " + id + "\nGET /mcp/downloads/" + id +
+      " (same host and URL prefix as this MCP endpoint; if MCP is at "
+      "https://example/wiki/mcp, GET https://example/wiki/mcp/downloads/" + id +
+      "). No Authorization header on that GET: the download_id is the capability secret. "
+      "Single use, expires in 15 minutes.\nFile: " + attachment->info.relativePath + " (" +
+      std::to_string(attachment->info.size) + " bytes, " + attachment->info.mimeType + ")");
+}
+
 }  // namespace
 
 void registerRemoteMcpRoutes(HttpAppFramework& app, McpRemoteConfig& remoteConfig,
                               RateLimiter& rateLimiter, FtsSearch& search, NavQueries& nav,
                               IndexUpdater& indexUpdater, DocumentService& documents,
-                              AttachmentService& attachments, McpUploadStaging& mcpUploads,
+                              AttachmentService& attachments, const VaultRepository& vault,
+                              McpUploadStaging& mcpUploads, McpDownloadTickets& mcpDownloads,
                               McpAuditLog& auditLog, QueryBlocks& queryBlocks,
                               CalendarQueries& calendarQueries, GraphQueries& graph,
                               const SkillCatalog& skills, bool trustProxyHeaders) {
   app.registerHandler(
       "/mcp",
       [&remoteConfig, &rateLimiter, &search, &nav, &indexUpdater, &documents, &attachments,
-       &mcpUploads, &auditLog, &queryBlocks, &calendarQueries, &graph, &skills,
-       trustProxyHeaders](const HttpRequestPtr& req,
+       &vault, &mcpUploads, &mcpDownloads, &auditLog, &queryBlocks, &calendarQueries, &graph,
+       &skills, trustProxyHeaders](const HttpRequestPtr& req,
                    std::function<void(const HttpResponsePtr&)>&& callback) {
         // Feature off -> plain 404, indistinguishable from "this route
         // never existed" (see this file's own header comment on why:
@@ -977,7 +1153,7 @@ void registerRemoteMcpRoutes(HttpAppFramework& app, McpRemoteConfig& remoteConfi
             if (toolName == "search_documents") {
               result = handleSearchDocuments(search, args);
             } else if (toolName == "get_document") {
-              result = handleGetDocument(documents, indexUpdater, graph, args);
+              result = handleGetDocument(documents, attachments, indexUpdater, graph, args);
             } else if (toolName == "list_tags") {
               result = handleListTags(nav);
             } else if (toolName == "list_documents") {
@@ -986,6 +1162,12 @@ void registerRemoteMcpRoutes(HttpAppFramework& app, McpRemoteConfig& remoteConfi
               result = handleRunQuery(queryBlocks, args);
             } else if (toolName == "get_calendar_events") {
               result = handleGetCalendarEvents(calendarQueries, args);
+            } else if (toolName == "list_attachments") {
+              result = handleListAttachments(search, documents, attachments, args);
+            } else if (toolName == "get_attachment") {
+              result = handleGetAttachment(vault, documents, attachments, args);
+            } else if (toolName == "get_attachment_begin") {
+              result = handleGetAttachmentBegin(vault, documents, attachments, mcpDownloads, args);
             } else if (toolName == "create_document") {
               // Enforced HERE too, not just by omitting it from
               // tools/list -- a client that calls a tool by name it was
@@ -1030,6 +1212,8 @@ void registerRemoteMcpRoutes(HttpAppFramework& app, McpRemoteConfig& remoteConfi
               auditLog.record("remote:" + toolName, path, false, "invalid arguments",
                                tokenMatch.label);
             }
+            return toolTextResult(std::string(mcp::kInvalidToolArguments), true);
+          } catch (const InvalidArguments&) {
             return toolTextResult(std::string(mcp::kInvalidToolArguments), true);
           }
           return result;
@@ -1325,6 +1509,49 @@ void registerRemoteMcpRoutes(HttpAppFramework& app, McpRemoteConfig& remoteConfi
         }
       },
       {Put, Post});
+
+  // GET /mcp/downloads/{uuid} — the follow-up to get_attachment_begin. The
+  // single-use id is the capability (no Bearer); same enabled / IP
+  // allowlist gates as POST /mcp. The attachment is resolved again here: it
+  // may have been deleted since the ticket was issued.
+  app.registerHandlerViaRegex(
+      "^/mcp/downloads/([0-9a-fA-F-]{36})$",
+      [&remoteConfig, &rateLimiter, &vault, &documents, &attachments, &mcpDownloads,
+       trustProxyHeaders](const HttpRequestPtr& req,
+                          std::function<void(const HttpResponsePtr&)>&& callback,
+                          const std::string& downloadId) {
+        const RemoteMcpSettings settings = remoteConfig.get();
+        if (!settings.enabled) {
+          callback(emptyResponse(k404NotFound));
+          return;
+        }
+        const std::string ip = clientIp(req, trustProxyHeaders);
+        if (!rateLimiter.allow(ip)) {
+          callback(emptyResponse(k429TooManyRequests));
+          return;
+        }
+        if (!remoteConfig.isIpAllowed(ip)) {
+          callback(emptyResponse(k403Forbidden));
+          return;
+        }
+
+        const auto assetPath = mcpDownloads.redeem(downloadId);
+        const auto attachment =
+            assetPath ? mcp::findReadableAttachment(vault, documents, attachments, *assetPath,
+                                                    kIncludePrivate)
+                      : std::nullopt;
+        if (!attachment) {
+          callback(emptyResponse(k404NotFound));
+          return;
+        }
+        auto resp = HttpResponse::newFileResponse(attachment->fullPath.string(), "", CT_CUSTOM,
+                                                  "application/octet-stream");
+        resp->addHeader("Content-Disposition",
+                        util::contentDispositionAttachment(
+                            attachment->fullPath.filename().string()));
+        callback(resp);
+      },
+      {Get});
 }
 
 }  // namespace wikicore::controllers

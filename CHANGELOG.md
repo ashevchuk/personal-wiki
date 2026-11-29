@@ -8,6 +8,19 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+### Added
+
+- MCP: `list_attachments` lists the attached files of one document or of
+  every document under a folder, and `get_attachment` reads one: text as
+  ranged UTF-8 slices, PNG/JPEG/GIF/WebP images up to 5 MiB as image
+  content, other files as metadata (stdio and remote). `get_document`
+  lists a document's attachments.
+- stdio MCP: `get_attachment` with `dest_path` copies a file of any size
+  to a new local file without passing it through the model.
+- Remote MCP: `get_attachment_begin` returns a single-use download id for
+  `GET /mcp/downloads/{id}`, which serves the file without the Bearer
+  token for 15 minutes.
+
 ## [0.17.1] - 2026-11-29
 
 ### Fixed

@@ -2,6 +2,7 @@
 
 #include "auth/RequireAdmin.h"
 #include "index/CalendarQueries.h"
+#include "util/ContentDisposition.h"
 #include "util/MarkdownRenderer.h"
 #include "util/WikiLinks.h"
 #include "vault/FrontMatter.h"
@@ -10,7 +11,6 @@
 #include <drogon/HttpResponse.h>
 #include <drogon/MultiPart.h>
 
-#include <cctype>
 #include <filesystem>
 #include <optional>
 
@@ -63,47 +63,9 @@ Json::Value backlinksToJson(const std::vector<DocSummary>& docs) {
   return arr;
 }
 
-// "notes/foo.assets/diagram.png" -> "notes/foo.md" (the owning document),
-// or nullopt if `assetPath` isn't shaped like a co-located attachment path
-// at all.
-std::optional<std::string> owningDocumentFor(const std::string& assetPath) {
-  const std::filesystem::path p(assetPath);
-  const std::filesystem::path dir = p.parent_path();
-  const std::string dirName = dir.filename().string();
-  constexpr std::string_view kSuffix = ".assets";
-  if (dirName.size() <= kSuffix.size() ||
-      dirName.compare(dirName.size() - kSuffix.size(), kSuffix.size(), kSuffix) != 0) {
-    return std::nullopt;
-  }
-  const std::string stem = dirName.substr(0, dirName.size() - kSuffix.size());
-  return (dir.parent_path() / (stem + ".md")).generic_string();
-}
-
 // Builds a DocumentInput from a parsed JSON request body. Throws
 // std::invalid_argument (caught by the caller) on missing/malformed
 // required fields.
-// Drogon's own attachment-name parameter writes the name raw and unquoted,
-// which is undefined for non-ASCII bytes. RFC 6266: a quoted ASCII fallback
-// plus the RFC 5987 UTF-8 form, which every current browser prefers.
-std::string contentDispositionAttachment(const std::string& filename) {
-  std::string asciiFallback;
-  std::string encoded;
-  constexpr char kHex[] = "0123456789ABCDEF";
-  for (const char ch : filename) {
-    const auto c = static_cast<unsigned char>(ch);
-    const bool unreserved = std::isalnum(c) || c == '.' || c == '-' || c == '_';
-    asciiFallback += unreserved ? ch : '_';
-    if (unreserved) {
-      encoded += ch;
-    } else {
-      encoded += '%';
-      encoded += kHex[c >> 4];
-      encoded += kHex[c & 0x0F];
-    }
-  }
-  return "attachment; filename=\"" + asciiFallback + "\"; filename*=UTF-8''" + encoded;
-}
-
 DocumentInput parseDocumentInput(const Json::Value& json) {
   DocumentInput input;
   input.title = json.get("title", "").asString();
@@ -688,7 +650,7 @@ void registerDocumentRoutes(HttpAppFramework& app, VaultRepository& vault,
         auto resp = HttpResponse::newFileResponse(fullPath.string(), "", CT_CUSTOM, mimeType);
         if (!attachmentService.isSafeToRenderInline(ext)) {
           resp->addHeader("Content-Disposition",
-                          contentDispositionAttachment(fullPath.filename().string()));
+                          util::contentDispositionAttachment(fullPath.filename().string()));
         }
         callback(resp);
       },

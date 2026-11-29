@@ -88,6 +88,7 @@ add_library(wikicore STATIC
   src/core/placeholder.cpp
   src/core/McpProtocol.cpp
   src/core/McpSkills.cpp
+  src/core/McpAttachments.cpp
   src/config/AppConfig.cpp
   src/vault/PathGuard.cpp
   src/vault/FrontMatter.cpp
@@ -122,6 +123,7 @@ add_library(wikicore STATIC
   src/util/YouTubeEmbed.cpp
   src/util/TodoItems.cpp
   src/util/LinkItems.cpp
+  src/util/ContentDisposition.cpp
   src/embeddings/NullEmbeddingProvider.cpp
   src/embeddings/EmbeddingProviderFactory.cpp
   src/embeddings/EmbeddingChunks.cpp
@@ -164,6 +166,7 @@ add_executable(wiki-server
   src/auth/ClientIp.cpp
   src/auth/Crypto.cpp
   src/auth/McpRemoteConfig.cpp
+  src/auth/McpDownloadTickets.cpp
   src/auth/PasswordHasher.cpp
   src/auth/AdminAccount.cpp
   src/auth/SessionStore.cpp

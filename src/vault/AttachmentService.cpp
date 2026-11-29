@@ -137,6 +137,19 @@ PlannedDest planDest(VaultRepository& vault, const std::string& documentRelative
 
 }  // namespace
 
+std::optional<std::string> owningDocumentFor(const std::string& assetPath) {
+  const fs::path p(assetPath);
+  const fs::path dir = p.parent_path();
+  const std::string dirName = dir.filename().string();
+  constexpr std::string_view kSuffix = ".assets";
+  if (dirName.size() <= kSuffix.size() ||
+      dirName.compare(dirName.size() - kSuffix.size(), kSuffix.size(), kSuffix) != 0) {
+    return std::nullopt;
+  }
+  const std::string stem = dirName.substr(0, dirName.size() - kSuffix.size());
+  return (dir.parent_path() / (stem + ".md")).generic_string();
+}
+
 const std::unordered_map<std::string, std::string>& AttachmentService::defaultMimeTypes() {
   static const std::unordered_map<std::string, std::string> kMap = {
       {"png", "image/png"},         {"jpg", "image/jpeg"},

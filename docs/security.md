@@ -135,8 +135,8 @@ that app in a same-origin iframe. No CORS headers are sent at all.
 
 ### Remote MCP and the agent
 
-- `/mcp`, `/mcp/agent` and `/mcp/uploads/{id}` return `404` while remote
-  MCP is disabled.
+- `/mcp`, `/mcp/agent`, `/mcp/uploads/{id}` and `/mcp/downloads/{id}`
+  return `404` while remote MCP is disabled.
 - Bearer tokens: SHA-256 stored, shown once, labeled, revocable
   individually. The IP allowlist is checked before the token, so a caller
   outside the allowlist learns nothing about token validity.
@@ -147,6 +147,13 @@ that app in a same-origin iframe. No CORS headers are sent at all.
   cannot call `update_document` or `attach_file`, so free text cannot
   rewrite existing content.
 - Upload tickets from `attach_file_begin` are single-use capability URLs.
+- Download tickets from `get_attachment_begin` are single-use, expire
+  after 15 minutes, live only in memory, and pass the IP allowlist; the
+  file is always served as an `application/octet-stream` download.
+- MCP attachment reads follow the owning document's visibility and reject
+  paths outside a co-located `.assets/` folder or with a hidden segment.
+  The stdio `dest_path` creates a new file only (`O_EXCL`, no symlink
+  followed, mode `0600`); the remote transport rejects it.
 
 ### Resource limits
 

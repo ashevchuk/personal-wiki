@@ -378,21 +378,25 @@ flowchart TB
         r1["POST /mcp<br/>bearer token, optional CIDR allowlist"]
         r2["POST /mcp/agent<br/>token with agent_access"]
         r3["PUT /mcp/uploads/{id}"]
+        r4["GET /mcp/downloads/{id}"]
     end
-    tools["read: search_documents · get_document · list_tags<br/>list_documents · run_query · get_calendar_events<br/>write: create_document · update_document<br/>attach_file · complete_task"]
+    tools["read: search_documents · get_document · list_tags<br/>list_documents · run_query · get_calendar_events<br/>list_attachments · get_attachment<br/>write: create_document · update_document<br/>attach_file · complete_task"]
     audit[("mcp_audit_log")]
 
     stdio --> tools
     r1 --> tools
     r2 -->|"free text → [llm]<br/>reads, create_document, complete_task"| tools
     r3 -->|large attachments| tools
+    r4 -->|attachment bytes| tools
     tools -->|every write| audit
 ```
 
 ### stdio transport
 
 `wiki-mcp` speaks JSON-RPC 2.0 directly (`src/mcp/McpServer.cpp`, no MCP
-library). Notifications (no `id`) never get a response. It never rescans the
+library). Notifications (no `id`) never get a response. Attachment reads
+on both transports go through `core/McpAttachments` (visibility, content
+kind, text slicing, the stdio `dest_path` copy). It never rescans the
 vault; run `wiki-server` (or `--reindex`) to keep the index current.
 
 ### Remote MCP transport (HTTP)

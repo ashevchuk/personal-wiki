@@ -115,6 +115,12 @@ code is built, just what you'll notice as someone using or running it.
   directory itself (an external editor, `git pull`, a sync tool) can
   therefore change those instructions; the server picks the change up
   within about a second.
+- **An attachment is readable through MCP exactly when its document
+  is.** `get_attachment` returns text and small images directly; other
+  files are fetched without passing through the model: a local
+  `wiki-mcp` saves one to a path you name (never over an existing file),
+  remote MCP hands out a one-time download link that expires after 15
+  minutes.
 - **Every write made through MCP is logged**, whether it succeeds or
   fails, viewable from the admin panel — so you can always see what an
   AI assistant actually did to your vault.

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "auth/McpDownloadTickets.h"
 #include "auth/McpRemoteConfig.h"
 #include "auth/RateLimiter.h"
 #include "index/CalendarQueries.h"
@@ -13,6 +14,7 @@
 #include "vault/DocumentService.h"
 #include "vault/McpUploadStaging.h"
 #include "vault/SkillCatalog.h"
+#include "vault/VaultRepository.h"
 
 #include <drogon/HttpAppFramework.h>
 
@@ -48,6 +50,9 @@ namespace wikicore::controllers {
 // to attach_file_begin for large files: no Bearer (the UUID is the
 // capability secret), still gated by enabled + IP allowlist +
 // writeEnabled, so an agent can `curl -T` without pasting the token.
+// GET /mcp/downloads/{uuid} is the follow-up to get_attachment_begin: a
+// one-shot ticket (McpDownloadTickets), no Bearer, gated by enabled + IP
+// allowlist, always served as a download.
 // When the feature is off
 // (McpRemoteConfig::get().enabled == false, the default), every request
 // gets a plain 404 — indistinguishable from the route never having
@@ -61,7 +66,9 @@ void registerRemoteMcpRoutes(drogon::HttpAppFramework& app,
                               wikicore::index::IndexUpdater& indexUpdater,
                               wikicore::vault::DocumentService& documents,
                               wikicore::vault::AttachmentService& attachments,
+                              const wikicore::vault::VaultRepository& vault,
                               wikicore::vault::McpUploadStaging& mcpUploads,
+                              wikicore::auth::McpDownloadTickets& mcpDownloads,
                               wikicore::index::McpAuditLog& auditLog,
                               wikicore::index::QueryBlocks& queryBlocks,
                               wikicore::index::CalendarQueries& calendarQueries,

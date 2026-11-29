@@ -86,7 +86,7 @@ static int runWikiMcp(int argc, char** argv) {
   const bool includePrivate = cfg.mcpScope != "public";
 
   wikicore::mcp::runServer("personal-wiki", wikicore::versionNumber(), search, nav,
-                            indexUpdater, documents, attachments, auditLog, queryBlocks,
+                            indexUpdater, documents, attachments, vault, auditLog, queryBlocks,
                             calendarQueries, graphQueries, skills, includePrivate,
                             cfg.mcpWriteAccess, cfg);
 

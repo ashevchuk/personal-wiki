@@ -62,7 +62,8 @@ first MCP client connection.
   including its direct `[[wiki-link]]` neighbors (`Links`: outgoing,
   `Backlinks`: other documents linking to this one — one hop only, so a
   client follows one with another `get_document` call rather than
-  getting a pre-walked subgraph). Accepts either a vault-relative path
+  getting a pre-walked subgraph), and its `Attachments` (path, MIME type
+  and size of each file). Accepts either a vault-relative path
   (`notes/foo.md`) or a document `id` (a UUID), resolved through the
   index either way. A document with a schedule also gets `Due`,
   `Repeats` and `Done` lines, and a task (`type: task`) a `Status` line
@@ -93,10 +94,38 @@ first MCP client connection.
   occurrence, not one per document. Each row's `kind` is `task` or `event`, and a task
   occurrence's `status` is `open`, `overdue` or `done` (see
   [`docs/tasks.md`](tasks.md)).
+- **list_attachments**(path?, folder?, limit?, offset?) — the attached
+  files (`document`, `path`, `mimeType`, `size`) of one document
+  (`path`), or of every document under a path prefix (`folder`; neither
+  means the whole vault). The folder form pages over documents, not
+  files: `limit` (default 50, at most 200) documents per call,
+  `documents_scanned` in the reply, and `next_offset` when more may
+  follow.
+- **get_attachment**(path, offset?, length?, dest_path?) — one attached
+  file, by the path `list_attachments` or `get_document` gives
+  (`notes/foo.assets/paper.pdf`). What comes back depends on the type:
+  - text (`text/*`, JSON, XML) — UTF-8 text, `length` bytes from
+    `offset` (default 64 KiB, at most 1 MiB), trimmed to whole
+    characters; a `Bytes: B-E of N` line gives the offset of the next
+    part. A file that is not valid UTF-8 is treated as binary.
+  - PNG, JPEG, GIF, WebP up to 5 MiB — MCP `image` content.
+  - anything else (PDF, archives, office files, larger images) —
+    metadata only, plus how to fetch the bytes.
 
-All six tools are visibility-aware: a private document appears only when
+  **dest_path** (stdio only) copies the whole file to an absolute path
+  on the machine running `wiki-mcp`, so the bytes never pass through the
+  model; a local tool can then open it. The path must not exist yet: an
+  existing file or symlink is never replaced, and the parent directory
+  must exist. The file is created with mode `0600`. It does not need
+  `write_access`, which governs writes to the vault only. The remote
+  transport rejects `dest_path` and offers `get_attachment_begin`
+  instead (see "Remote (HTTP) transport" below).
+
+All read tools are visibility-aware: a private document appears only when
 `[mcp].scope` is `"admin"` (the default). `scope = "public"` restricts
-the client to public content.
+the client to public content. An attachment is visible exactly when its
+owning document is; a private document's attachment and a missing one get
+the same `attachment not found` answer.
 
 Arguments of the wrong JSON type (`arguments` that is not an object, a
 number where a string is expected, `limit: {}`) get an `isError` result
@@ -295,9 +324,9 @@ This is a separate, admin-toggleable `POST /mcp` route inside
 the same tools over HTTPS. It's off by default; every setting below is
 managed on the Account page and stored in SQLite, without a restart:
 
-- **Enabled** — the master switch. While it's off, `POST /mcp` and
-  `PUT /mcp/uploads/{id}` answer `404` to everyone, as if the routes
-  didn't exist.
+- **Enabled** — the master switch. While it's off, `POST /mcp`,
+  `PUT /mcp/uploads/{id}` and `GET /mcp/downloads/{id}` answer `404` to
+  everyone, as if the routes didn't exist.
 - **Write access** — independent of `[mcp].write_access` above, which
   only controls the local stdio server. Enables `create_document`,
   `update_document`, `attach_file` and `complete_task` over the network.
@@ -327,6 +356,17 @@ managed on the Account page and stored in SQLite, without a restart:
   (treated as `/32` or `/128` respectively) — see `src/auth/CidrMatch.h`.
   It is checked before the token: a caller outside the list gets `403`
   whether or not its token is valid.
+
+The remote read tools add **get_attachment_begin**(path), which isn't
+registered on stdio: it returns a `download_id`, and the client then
+`GET`s `/mcp/downloads/{download_id}` on the same origin (`curl -o
+paper.pdf ...`). Like the upload follow-up, that request sends no Bearer
+token: the id is the capability. It works once and expires after 15
+minutes; tickets are kept in memory, so a restart drops them. The file is
+served as `application/octet-stream` with `Content-Disposition:
+attachment`. The IP allowlist applies to the download as well; write
+access does not, since this is a read. The attachment is looked up again
+when the download starts, so one deleted in between is `404`.
 
 **This requires TLS**, from a reverse proxy or from standalone TLS mode
 (see [Remote MCP](sbc-deployment.md#remote-mcp) and

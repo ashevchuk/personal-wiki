@@ -5,6 +5,7 @@
 #include "auth/AuthServices.h"
 #include "auth/CsrfFilter.h"
 #include "auth/PasswordHasher.h"
+#include "auth/McpDownloadTickets.h"
 #include "auth/McpRemoteConfig.h"
 #include "auth/RateLimiter.h"
 #include "auth/SessionStore.h"
@@ -255,6 +256,7 @@ static int runWikiServer(int argc, char** argv) {
           ? wikicore::vault::AttachmentService::defaultInlineSafeExtensions()
           : cfg.attachmentInlineSafeExtensions);
   wikicore::vault::McpUploadStaging mcpUploadStaging(vault);
+  wikicore::auth::McpDownloadTickets mcpDownloadTickets;
   wikicore::index::IndexBuilder indexBuilder(vault, indexUpdater);
   wikicore::vault::FolderService folderService(vault, indexUpdater, indexBuilder);
   wikicore::index::FtsSearch ftsSearch(db, activeEmbeddingProvider, cfg.embeddingsMaxDistance,
@@ -647,7 +649,8 @@ static int runWikiServer(int argc, char** argv) {
   wikicore::controllers::registerRemoteMcpRoutes(drogon::app(), remoteMcpConfig,
                                                   remoteMcpRateLimiter, ftsSearch, navQueries,
                                                   indexUpdater, documentService, attachmentService,
-                                                  mcpUploadStaging, mcpAuditLog, queryBlocks,
+                                                  vault, mcpUploadStaging, mcpDownloadTickets,
+                                                  mcpAuditLog, queryBlocks,
                                                   calendarQueries, graphQueries, skillCatalog,
                                                   /*trustProxyHeaders=*/!cfg.tls.enabled);
   wikicore::controllers::registerRemoteAgentRoutes(

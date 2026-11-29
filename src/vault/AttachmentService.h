@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -26,6 +27,11 @@ struct AttachmentInfo {
   std::string mimeType;
   int64_t size = 0;
 };
+
+// "notes/foo.assets/diagram.png" -> "notes/foo.md" (the owning document),
+// or nullopt if `assetPath` isn't shaped like a co-located attachment path
+// at all.
+std::optional<std::string> owningDocumentFor(const std::string& assetPath);
 
 // Stores uploaded files in a co-located "<doc-stem>.assets/" folder next
 // to their owning document, per the plan's storage layout. Filenames are
