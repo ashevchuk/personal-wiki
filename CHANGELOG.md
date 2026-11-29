@@ -8,6 +8,17 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+### Fixed
+
+- `tools/wiki-install.sh` created the admin account from the directory it
+  was started in, so `wiki-server --create-admin` could not find
+  `config.toml` and failed; it now runs in the install root.
+- The backup timer could not write its archive: `wiki-backup.service` runs
+  with `ProtectSystem=strict`, which makes `BACKUP_DIR` read-only.
+  `tools/wiki-ops.sh systemd install --with-backup-timer` now creates
+  `BACKUP_DIR` and writes a `ReadWritePaths=` drop-in for it (plus
+  `ProtectHome=read-only` for a vault under `/home`).
+
 ## [0.17.0] - 2026-11-29
 
 ### Added

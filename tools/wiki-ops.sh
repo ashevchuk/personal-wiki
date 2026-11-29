@@ -909,7 +909,45 @@ cmd_backup_timer_install() {
   fi
 
   remote_sh "rm -rf '$stage'"
+  backup_timer_grant_paths
   remote_sh "sudo systemctl daemon-reload && sudo systemctl enable --now wiki-backup.timer"
+}
+
+# wiki-backup.service runs under ProtectSystem=strict, which leaves every
+# path read-only unless ReadWritePaths= names it. BACKUP_DIR is only known
+# from wiki-backup.env, so write access is granted by a drop-in written
+# from that file's values. A vault under /home (the Docker case) also needs
+# ProtectHome=read-only instead of the unit's ProtectHome=yes.
+backup_timer_grant_paths() {
+  local env_file=/etc/opt/wiki/wiki-backup.env
+  local dropin_dir=/etc/systemd/system/wiki-backup.service.d
+  local placeholder backup_dir vault_path
+  placeholder=$(sed -n 's/^BACKUP_DIR=//p' systemd/wiki-backup.env.example)
+  [ -n "$placeholder" ] || die "no BACKUP_DIR line in systemd/wiki-backup.env.example"
+
+  if [ "$(remote_sh_capture "[ -f $env_file ] && echo yes || echo no")" != yes ]; then
+    [ "$DRY_RUN" = 1 ] || die "$env_file is missing on the target"
+    log "dry run: would grant wiki-backup.service write access to BACKUP_DIR from $env_file"
+    return 0
+  fi
+  backup_dir=$(remote_sh_capture "sudo sed -n 's/^BACKUP_DIR=//p' $env_file | tail -n 1") \
+    || die "could not read BACKUP_DIR from $env_file"
+  vault_path=$(remote_sh_capture "sudo sed -n 's/^VAULT_PATH=//p' $env_file | tail -n 1") \
+    || die "could not read VAULT_PATH from $env_file"
+  case $backup_dir in /*) ;; *) die "BACKUP_DIR in $env_file must be an absolute path, got '$backup_dir'" ;; esac
+  case $vault_path in /*) ;; *) die "VAULT_PATH in $env_file must be an absolute path, got '$vault_path'" ;; esac
+
+  if [ "$backup_dir" = "$placeholder" ]; then
+    log "BACKUP_DIR in $env_file is still the example value $placeholder: set it to a different disk, then re-run 'systemd install --with-backup-timer' so the backup can write there"
+    return 0
+  fi
+
+  local dropin="[Service]"$'\n'"ReadWritePaths=$backup_dir"
+  case $vault_path/ in
+    /home/*|/root/*) dropin+=$'\n'"ProtectHome=read-only" ;;
+  esac
+  remote_sh "sudo mkdir -p '$backup_dir' && sudo chown '$WIKI_DEPLOY_SERVICE_USER':'$WIKI_DEPLOY_SERVICE_USER' '$backup_dir'"
+  remote_sh "sudo mkdir -p '$dropin_dir' && printf '%s\n' '$dropin' | sudo tee '$dropin_dir/paths.conf' >/dev/null"
 }
 
 cmd_systemd_status() {

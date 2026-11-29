@@ -170,7 +170,8 @@ fi
 
 if [ "$SKIP_ADMIN" != 1 ]; then
   log "creating the admin account (interactive — password entry has echo disabled)"
-  sudo -u wiki "$INSTALL_ROOT/bin/wiki-server" --create-admin
+  # wiki-server reads config.toml from its working directory.
+  (cd "$INSTALL_ROOT" && sudo -u wiki ./bin/wiki-server --create-admin)
 fi
 
 cat >&2 <<EOF

@@ -51,7 +51,7 @@ Secret values never go into this file; see [`secrets`](#secrets).
 
 | Target | Variant | Dev machine needs | Target needs | Build time |
 |---|---|---|---|---|
-| Modern 64-bit SBC | `native` (built on the device) | — | C++20 compiler, CMake, Ninja | Long on an SBC |
+| Modern 64-bit SBC | `native`: run the script on the device itself, empty `--target` | — | C++20 compiler, CMake, Ninja | Long on an SBC |
 | Pi 2/3 armhf, generic armv7 | `cross` | zig, a native `build/` | nothing | Short |
 | Pi 1, Zero, Zero W (ARMv6) | `cross --triplet=armv6-musl` | same as `cross` | nothing | Short |
 | 64-bit ARM, static | `cross --triplet=aarch64-musl` | same as `cross` | nothing | Short |
@@ -181,7 +181,8 @@ Never builds; run `build` first (except for `--variant=release`). An empty
 5. Installs and enables `wiki.service`. If it is already running, asks
    before restarting (`--yes` skips the question).
    `--with-backup-timer` also installs the backup timer; set `BACKUP_DIR`
-   on the target unless `WIKI_DEPLOY_BACKUP_DIR` provided it.
+   on the target unless `WIKI_DEPLOY_BACKUP_DIR` provided it (see
+   [`systemd`](#systemd) for the write-access drop-in).
 
 `--port=N` sets `[server].port` (with `--first-time` only).
 `--triplet` (or `WIKI_DEPLOY_TRIPLET`) selects the `cross` build
@@ -270,7 +271,13 @@ systemd status  [--target=HOST]
 ```
 
 `install` (re)installs `wiki.service` and, with `--with-backup-timer`, the
-backup timer. It is idempotent. The existing unit is backed up as
+backup timer. It is idempotent. The backup unit can write only where a
+drop-in allows it: `install` reads `BACKUP_DIR` and `VAULT_PATH` from
+`/etc/opt/wiki/wiki-backup.env`, creates `BACKUP_DIR` owned by the service
+user and writes `/etc/systemd/system/wiki-backup.service.d/paths.conf`
+(`ReadWritePaths=`, plus `ProtectHome=read-only` for a vault under
+`/home`). While `BACKUP_DIR` is still the example value it skips this and
+says so; after editing the file, run `install` again. The existing unit is backed up as
 `wiki.service.bak-$STAMP`; if its `EnvironmentFile=` differs from the
 shipped one, it asks first (`--yes` skips). For container variants it
 skips `wiki.service`.

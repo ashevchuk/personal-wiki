@@ -19,11 +19,10 @@ EnvironmentFile=-/etc/opt/wiki/wiki-backup.env
 # and write the backup destination. BACKUP_DIR isn't known at unit-file
 # authoring time (it's whatever the admin configured in wiki-backup.env),
 # so ReadWritePaths can't name it here the way wiki.service names
-# /opt/wiki/vault_data -- if BACKUP_DIR ends up somewhere ProtectSystem=
-# strict would otherwise block (most places outside /opt, /mnt, /media,
-# /srv, or a path already writable by the `wiki` user), add it as a
-# ReadWritePaths= override in /etc/systemd/system/wiki-backup.service.d/
-# rather than loosening this file's own hardening.
+# /opt/wiki/vault_data. ProtectSystem=strict leaves every other path
+# read-only, so BACKUP_DIR always needs a ReadWritePaths= drop-in in
+# /etc/systemd/system/wiki-backup.service.d/ (tools/wiki-ops.sh writes
+# one) rather than a loosening of this file's own hardening.
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
