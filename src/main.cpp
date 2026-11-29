@@ -141,7 +141,7 @@ int runReindex(const wikicore::config::AppConfig& cfg, wikicore::index::Database
 
 }  // namespace
 
-int main(int argc, char** argv) {
+static int runWikiServer(int argc, char** argv) {
   if (argc > 1 && std::string(argv[1]) == "--version") {
     std::cout << wikicore::versionString() << "\n";
     return 0;
@@ -685,4 +685,15 @@ int main(int argc, char** argv) {
   if (startupRescanThread.joinable()) startupRescanThread.join();
 
   return 0;
+}
+
+int main(int argc, char** argv) {
+  // Startup opens the config, database and vault before any other error
+  // reporting exists; an exception there would otherwise abort the process.
+  try {
+    return runWikiServer(argc, argv);
+  } catch (const std::exception& e) {
+    std::cerr << "wiki-server: " << e.what() << "\n";
+    return 1;
+  }
 }

@@ -33,10 +33,11 @@
 #include "vault/VaultRepository.h"
 
 #include <cstdio>
+#include <exception>
 #include <filesystem>
 #include <string>
 
-int main(int argc, char** argv) {
+static int runWikiMcp(int argc, char** argv) {
   if (argc > 1 && std::string(argv[1]) == "--version") {
     std::printf("%s\n", wikicore::versionString());
     return 0;
@@ -90,4 +91,15 @@ int main(int argc, char** argv) {
                             cfg.mcpWriteAccess, cfg);
 
   return 0;
+}
+
+int main(int argc, char** argv) {
+  // Startup opens the config, database and vault before the JSON-RPC loop
+  // exists; an exception there would otherwise abort the process.
+  try {
+    return runWikiMcp(argc, argv);
+  } catch (const std::exception& e) {
+    std::fprintf(stderr, "wiki-mcp: %s\n", e.what());
+    return 1;
+  }
 }

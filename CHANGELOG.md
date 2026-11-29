@@ -18,6 +18,10 @@ binaries — check a running/built copy with `wiki-server --version` or
   `tools/wiki-ops.sh systemd install --with-backup-timer` now creates
   `BACKUP_DIR` and writes a `ReadWritePaths=` drop-in for it (plus
   `ProtectHome=read-only` for a vault under `/home`).
+- `wiki-server` and `wiki-mcp` aborted with an uncaught exception when
+  they could not open their config, database or vault at startup (for
+  example `Permission denied` on the vault directory); they now print the
+  error and exit with status 1.
 
 ## [0.17.0] - 2026-11-29
 

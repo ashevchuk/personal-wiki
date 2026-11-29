@@ -176,6 +176,16 @@ if(TARGET wiki-server)
   # Kept separate from security_e2e.py (plain HTTP) rather than folded
   # in -- see that script's own docstring for why. Same wiki-server
   # dependency gate.
+  # A vault/db path that can't be created must give an error and exit 1,
+  # not abort on an uncaught exception (wiki-server and wiki-mcp).
+  add_test(
+    NAME startup_errors
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/integration/startup_errors.py
+            $<TARGET_FILE:wiki-server>
+            $<TARGET_FILE:wiki-mcp>
+  )
+  set_tests_properties(startup_errors PROPERTIES TIMEOUT 60)
+
   add_test(
     NAME tls_e2e
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/integration/tls_e2e.py
