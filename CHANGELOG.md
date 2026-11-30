@@ -8,6 +8,12 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+### Added
+
+- Document page: a link to a document that doesn't exist has the error
+  color, a dashed underline and a tooltip. Visitors who aren't logged in
+  see links to private documents the same way.
+
 ### Fixed
 
 - `[log] level` in `config.toml` now takes effect. Before, the server read

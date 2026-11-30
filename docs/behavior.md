@@ -93,10 +93,12 @@ code is built, just what you'll notice as someone using or running it.
   relative paths inside the wiki.** A link with any other scheme
   (`javascript:`, `data:`, `file:`, ...) renders as its text only, with
   nothing to click.
-- **A `[[wiki-link]]` to a document that doesn't exist yet still
-  works.** It shows as a "red" link now, and starts resolving
-  automatically the moment a document is created at that path — no need
-  to go back and fix anything.
+- **A link to a document that doesn't exist yet still works.** The
+  document page shows it in the error color with a dashed underline. It
+  becomes an ordinary link once a document exists at that path — no need
+  to go back and fix anything. Visitors who aren't logged in see links to
+  private documents the same way, so the page doesn't show which of them
+  exist.
 - **An upload can be at most 100 MiB.** That is the server's limit on
   any single request, and so on an attachment uploaded through the web
   UI or remote MCP. A reverse proxy in front may allow less: if a large

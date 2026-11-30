@@ -1285,3 +1285,9 @@ body.chat-sidebar-resizing * {
 .dtp-clear {
   margin-right: auto;
 }
+
+/* A link in a document to one the visitor can't open (pages/view.js). */
+.missing-link {
+  color: var(--error);
+  text-decoration: underline dashed;
+}

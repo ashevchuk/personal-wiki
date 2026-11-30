@@ -10,6 +10,54 @@ window.WikiPages = window.WikiPages || {};
   var escapeHtml = WikiCommon.escapeHtml;
   var renderBreadcrumbs = WikiCommon.renderBreadcrumbs;
 
+  // The vault path a link in a document opens, or null if it isn't a link
+  // to a document.
+  function linkedDocumentPath(link) {
+    var prefix = basePath() + "/d/";
+    if (link.origin !== location.origin || link.pathname.indexOf(prefix) !== 0) return null;
+    try {
+      // The server treats repeated slashes as one.
+      return decodeURIComponent(link.pathname.slice(prefix.length)).replace(/\/+/g, "/");
+    } catch (e) {
+      return null; // malformed percent-encoding
+    }
+  }
+
+  // Marks links to documents that aren't in the visitor's own document
+  // list. For an anonymous visitor that covers private documents too, so a
+  // private document and one that doesn't exist look the same. If the list
+  // can't be loaded, nothing is marked.
+  function markMissingLinks(container) {
+    var links = [];
+    container.querySelectorAll("a[href]").forEach(function (link) {
+      var path = linkedDocumentPath(link);
+      // Files in .assets folders are never in the list.
+      if (path && path.indexOf(".assets/") === -1) links.push({ element: link, path: path });
+    });
+    if (links.length === 0) return;
+
+    fetch(basePath() + "/api/nav/tree", { credentials: "same-origin" })
+      .then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      })
+      .then(function (docs) {
+        var known = new Set(
+          docs.map(function (d) {
+            return d.path;
+          })
+        );
+        links.forEach(function (link) {
+          if (known.has(link.path)) return;
+          link.element.classList.add("missing-link");
+          link.element.title = "Document not found";
+        });
+      })
+      .catch(function (err) {
+        console.error("checking links failed:", err);
+      });
+  }
+
   // Local graph: this document's connected component over [[wiki-link]]
   // edges (itself plus every reachable neighbor at any depth), rendered
   // the same way the full graph page does (see graph-render.js).
@@ -294,6 +342,8 @@ window.WikiPages = window.WikiPages || {};
           doc.renderedHtml +
           "</div>" +
           backlinksHtml;
+
+        markMissingLinks(document.getElementById("doc-body"));
 
         if (window.WikiMermaid) {
           window.WikiMermaid.renderIn(container);
