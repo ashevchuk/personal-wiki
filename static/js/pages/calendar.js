@@ -66,6 +66,16 @@ window.WikiPages = window.WikiPages || {};
     return isoFromDate(new Date());
   }
 
+  function longDayLabel(d) {
+    return DAY_NAMES_LONG[mondayFirstWeekday(d)] + ", " + isoFromDate(d);
+  }
+
+  // "Dec 1" on the first of a month, a bare number on every other day.
+  function shortDayLabel(d) {
+    var day = d.getDate();
+    return day === 1 ? MONTH_NAMES[d.getMonth()].slice(0, 3) + " 1" : String(day);
+  }
+
   // All-day events (time === "") sort first -- an empty string compares
   // less than any "HH:MM" one -- then ascending by time.
   function eventsFor(eventsByDate, iso) {
@@ -102,6 +112,24 @@ window.WikiPages = window.WikiPages || {};
     return html;
   }
 
+  function renderDayCell(day, eventsByDate, extraClass) {
+    var date = isoFromDate(day);
+    return (
+      '<div class="calendar-cell' +
+      extraClass +
+      (date === todayIso() ? " calendar-cell-today" : "") +
+      '"><button type="button" class="calendar-day-num" data-date="' +
+      date +
+      '" aria-label="' +
+      longDayLabel(day) +
+      '">' +
+      shortDayLabel(day) +
+      "</button>" +
+      renderEventLinks(eventsFor(eventsByDate, date)) +
+      "</div>"
+    );
+  }
+
   // Always 6 full weeks (42 cells) -- a 4-week February next to a
   // 6-week October otherwise resizes this whole page by two row-heights
   // on every Prev/Next click (same fixed-height fix as the Due-date
@@ -110,7 +138,6 @@ window.WikiPages = window.WikiPages || {};
   // with their events like any other day.
   function renderMonthGrid(anchor, eventsByDate) {
     var gridStart = monthGridStart(anchor);
-    var today = todayIso();
 
     var html = '<div class="calendar-grid">';
     for (var i = 0; i < DAY_NAMES.length; i++) {
@@ -118,20 +145,8 @@ window.WikiPages = window.WikiPages || {};
     }
     for (var d = 0; d < MONTH_GRID_DAYS; d++) {
       var day = addDays(gridStart, d);
-      var date = isoFromDate(day);
-      var events = eventsFor(eventsByDate, date);
-      var cellClass =
-        "calendar-cell" +
-        (day.getMonth() === anchor.getMonth() ? "" : " calendar-cell-pad") +
-        (date === today ? " calendar-cell-today" : "");
-      html +=
-        '<div class="' +
-        cellClass +
-        '"><div class="calendar-day-num">' +
-        day.getDate() +
-        "</div>" +
-        renderEventLinks(events) +
-        "</div>";
+      var inMonth = day.getMonth() === anchor.getMonth();
+      html += renderDayCell(day, eventsByDate, inMonth ? "" : " calendar-cell-pad");
     }
     html += "</div>";
     return html;
@@ -139,24 +154,13 @@ window.WikiPages = window.WikiPages || {};
 
   function renderWeekGrid(anchor, eventsByDate) {
     var monday = startOfWeek(anchor);
-    var today = todayIso();
 
     var html = '<div class="calendar-grid calendar-grid-week">';
     for (var i = 0; i < DAY_NAMES.length; i++) {
       html += '<div class="calendar-weekday">' + DAY_NAMES[i] + "</div>";
     }
     for (var d = 0; d < 7; d++) {
-      var date = isoFromDate(addDays(monday, d));
-      var events = eventsFor(eventsByDate, date);
-      var cellClass = "calendar-cell" + (date === today ? " calendar-cell-today" : "");
-      html +=
-        '<div class="' +
-        cellClass +
-        '"><div class="calendar-day-num">' +
-        Number(date.slice(8, 10)) +
-        "</div>" +
-        renderEventLinks(events) +
-        "</div>";
+      html += renderDayCell(addDays(monday, d), eventsByDate, "");
     }
     html += "</div>";
     return html;
@@ -171,7 +175,6 @@ window.WikiPages = window.WikiPages || {};
   function renderDayView(anchor, eventsByDate) {
     var date = isoFromDate(anchor);
     var events = eventsFor(eventsByDate, date);
-    var heading = DAY_NAMES_LONG[mondayFirstWeekday(anchor)] + ", " + date;
 
     var allDay = [];
     var byHour = {};
@@ -187,7 +190,6 @@ window.WikiPages = window.WikiPages || {};
     }
 
     var html = '<div class="calendar-day-view">';
-    html += '<div class="calendar-day-view-heading">' + escapeHtml(heading) + "</div>";
     if (allDay.length > 0) {
       html +=
         '<div class="calendar-allday"><div class="calendar-allday-label">All day</div>' +
@@ -216,7 +218,7 @@ window.WikiPages = window.WikiPages || {};
   function computeRange(viewMode, anchor) {
     if (viewMode === "day") {
       var iso = isoFromDate(anchor);
-      return { start: iso, end: iso, label: DAY_NAMES_LONG[mondayFirstWeekday(anchor)] + ", " + iso };
+      return { start: iso, end: iso, label: longDayLabel(anchor) };
     }
     if (viewMode === "week") {
       var monday = startOfWeek(anchor);
@@ -426,7 +428,16 @@ window.WikiPages = window.WikiPages || {};
       });
     }
 
+    function scrollToCurrentHour() {
+      var rows = body.querySelectorAll(".calendar-hour-row");
+      rows[new Date().getHours()].scrollIntoView({ block: "center" });
+    }
+
+    // Responses can arrive out of order; only the latest request may render.
+    var latestRequest = 0;
+
     function load() {
+      var request = ++latestRequest;
       updateViewButtons();
       var range = computeRange(viewMode, anchor);
       if (viewMode === "month") {
@@ -443,6 +454,7 @@ window.WikiPages = window.WikiPages || {};
           return resp.json();
         })
         .then(function (data) {
+          if (request !== latestRequest) return;
           var byDate = {};
           var events = data.events || [];
           for (var i = 0; i < events.length; i++) {
@@ -452,6 +464,7 @@ window.WikiPages = window.WikiPages || {};
           }
           if (viewMode === "day") {
             body.innerHTML = renderDayView(anchor, byDate);
+            if (range.start === todayIso()) scrollToCurrentHour();
           } else if (viewMode === "week") {
             body.innerHTML = renderWeekGrid(anchor, byDate);
           } else {
@@ -459,6 +472,7 @@ window.WikiPages = window.WikiPages || {};
           }
         })
         .catch(function (err) {
+          if (request !== latestRequest) return;
           body.innerHTML =
             '<p class="calendar-error">Failed to load calendar: ' +
             escapeHtml(err.message) +
@@ -485,6 +499,13 @@ window.WikiPages = window.WikiPages || {};
     });
     document.getElementById("cal-today").addEventListener("click", function () {
       anchor = new Date();
+      load();
+    });
+    body.addEventListener("click", function (ev) {
+      var dayNum = ev.target.closest(".calendar-day-num");
+      if (!dayNum) return;
+      anchor = dateFromIso(dayNum.dataset.date);
+      viewMode = "day";
       load();
     });
     Object.keys(viewButtons).forEach(function (mode) {

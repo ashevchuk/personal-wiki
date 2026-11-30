@@ -12,6 +12,9 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 - Calendar: the Month and Week views fill the window, and the Day view
   uses its full width.
+- Calendar: clicking a day's number opens it in the Day view, the first
+  day of a month shows the month's name, and today's Day view opens
+  scrolled to the current hour, without a second date heading.
 
 ### Fixed
 
@@ -21,6 +24,8 @@ binaries — check a running/built copy with `wiki-server --version` or
   themes, and unchecked ones are no longer filled in.
 - Calendar: the Month view shows events on the dimmed days of the previous
   and next months.
+- Calendar: moving quickly between periods no longer leaves the page
+  showing an earlier request's events or error.
 
 ## [0.19.0] - 2026-11-29
 
