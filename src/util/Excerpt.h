@@ -13,4 +13,7 @@ namespace wikicore::util {
 // documents.excerpt the same way.
 std::string plainTextExcerpt(const std::string& body, size_t maxLen = 240);
 
+// `text` cut to at most `maxBytes` bytes without splitting a UTF-8 character.
+std::string truncateUtf8(std::string text, size_t maxBytes);
+
 }  // namespace wikicore::util

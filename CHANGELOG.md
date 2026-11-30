@@ -8,6 +8,11 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+### Fixed
+
+- Activity log details, agent chat titles and trash previews no longer end
+  in a broken character when the cut falls inside a non-ASCII one.
+
 ## [0.20.0] - 2026-11-30
 
 ### Changed

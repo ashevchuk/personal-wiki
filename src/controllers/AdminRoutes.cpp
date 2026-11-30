@@ -1,6 +1,7 @@
 #include "controllers/AdminRoutes.h"
 
 #include "auth/RequireAdmin.h"
+#include "util/Excerpt.h"
 #include "util/MarkdownRenderer.h"
 #include "util/Time.h"
 #include "vault/BackupService.h"
@@ -484,8 +485,7 @@ void registerAdminRoutes(HttpAppFramework& app, VaultRepository& vault,
             const ParsedDocument parsed =
                 parseFrontMatter(vault.readRaw(".trash/" + e.relativePath));
             item["title"] = parsed.frontMatter.title;
-            std::string snippet = parsed.body;
-            if (snippet.size() > 400) snippet.resize(400);
+            const std::string snippet = util::truncateUtf8(parsed.body, 400);
             try {
               item["excerptHtml"] = util::renderMarkdownToHtml(snippet);
             } catch (const std::exception&) {

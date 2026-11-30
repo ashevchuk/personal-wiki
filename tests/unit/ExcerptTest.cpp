@@ -34,3 +34,14 @@ TEST_CASE("plainTextExcerpt leaves short and ASCII text alone") {
   const std::string ascii(500, 'a');
   CHECK(wikicore::util::plainTextExcerpt(ascii, 240) == std::string(240, 'a') + "...");
 }
+
+TEST_CASE("truncateUtf8 never cuts a multi-byte character in half") {
+  using wikicore::util::truncateUtf8;
+  CHECK(truncateUtf8("часто", 3) == "ч");
+  CHECK(truncateUtf8("часто", 4) == "ча");
+  CHECK(truncateUtf8("€€", 5) == "€");
+  CHECK(truncateUtf8("a😀", 4) == "a");
+  CHECK(truncateUtf8("ч", 1).empty());
+  CHECK(truncateUtf8("часто", 100) == "часто");
+  CHECK(truncateUtf8("abcdef", 3) == "abc");
+}

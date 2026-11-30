@@ -1,6 +1,7 @@
 #include "llm/AgentRuntime.h"
 
 #include "index/FtsSearch.h"
+#include "util/Excerpt.h"
 #include "util/Time.h"
 #include "util/Uuid.h"
 #include "vault/PathGuard.h"
@@ -26,6 +27,7 @@ constexpr int kMaxGetDocument = 6;
 constexpr int kMaxQueryBlocks = 4;
 constexpr int kMaxHistoryDiffs = 4;
 constexpr std::size_t kMaxDiffChars = 20000;
+constexpr std::size_t kMaxAuditDetailBytes = 80;
 constexpr std::size_t kMaxDiffCells = 800000;
 
 const char* kSystemPrompt =
@@ -320,16 +322,7 @@ std::string titleFromInstruction(std::string s) {
   }
   constexpr std::size_t kMax = 72;
   if (flat.size() <= kMax) return flat;
-  while (flat.size() > kMax - 1 &&
-         (static_cast<unsigned char>(flat.back()) & 0xC0) == 0x80) {
-    flat.pop_back();
-  }
-  if (flat.size() > kMax - 1) flat.resize(kMax - 1);
-  while (!flat.empty() && (static_cast<unsigned char>(flat.back()) & 0xC0) == 0x80) {
-    flat.pop_back();
-  }
-  flat += "…";
-  return flat;
+  return util::truncateUtf8(std::move(flat), kMax - 1) + "…";
 }
 
 std::string stripQueryFence(std::string s) {
@@ -1468,7 +1461,7 @@ std::string AgentRuntime::executeTool(Session& session, const std::string& name,
           "tool", nlohmann::json{{"name", name},
                                  {"count", static_cast<int>(result.rows.size())}}});
     }
-    audit(name, "", true, raw.substr(0, 80));
+    audit(name, "", true, util::truncateUtf8(raw, kMaxAuditDetailBytes));
     return arr.dump(2);
   }
 
@@ -1657,7 +1650,7 @@ std::string AgentRuntime::executeTool(Session& session, const std::string& name,
       appendEventLocked(session, 
           AgentEvent{"edit", nlohmann::json{{"op", "append"}, {"text", extra}}});
     }
-    audit(name, path, true, extra.substr(0, 80));
+    audit(name, path, true, util::truncateUtf8(extra, kMaxAuditDetailBytes));
     return "Appended to the editor. Stop. Do not claim the file was saved.";
   }
 
@@ -1684,7 +1677,7 @@ std::string AgentRuntime::executeTool(Session& session, const std::string& name,
       appendEventLocked(session, AgentEvent{
           "edit", nlohmann::json{{"op", "insert"}, {"after", after}, {"text", extra}}});
     }
-    audit(name, path, true, extra.substr(0, 80));
+    audit(name, path, true, util::truncateUtf8(extra, kMaxAuditDetailBytes));
     return "Inserted at the caret. Stop. Do not claim the file was saved.";
   }
 
@@ -1722,7 +1715,7 @@ std::string AgentRuntime::executeTool(Session& session, const std::string& name,
           "edit",
           nlohmann::json{{"op", "replace"}, {"find", find}, {"replacement", replacement}}});
     }
-    audit(name, path, true, find.substr(0, 80));
+    audit(name, path, true, util::truncateUtf8(find, kMaxAuditDetailBytes));
     return "Replaced the span in the editor. Stop. Do not claim the file was saved.";
   }
 

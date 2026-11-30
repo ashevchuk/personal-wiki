@@ -753,6 +753,28 @@ TEST_CASE("AgentRuntime: chat tool calls are audited with a chat: prefix",
   REQUIRE(rows.front().success);
 }
 
+TEST_CASE("AgentRuntime: a long title keeps whole UTF-8 characters", "[AgentRuntime]") {
+  TempEnv env;
+  index::Database db(env.dbPath());
+  db.migrate();
+  index::IndexUpdater indexUpdater(db);
+  index::SnapshotStore snapshots(db);
+  vault::VaultRepository repo(env.vaultRoot());
+  vault::DocumentService documents(repo, indexUpdater, snapshots);
+  index::FtsSearch search(db);
+  index::NavQueries nav(db);
+
+  ScriptedChatClient chat;
+  llm::AgentRuntime agent(search, documents, nav, indexUpdater, nullptr, &chat);
+  std::string cyrillic;
+  for (int i = 0; i < 60; ++i) cyrillic += "ж";
+  std::string expected;
+  for (int i = 0; i < 35; ++i) expected += "ж";
+
+  const std::string id = agent.startChat(cyrillic);
+  REQUIRE(waitDone(agent, id).title == expected + "…");
+}
+
 TEST_CASE("AgentRuntime: send on a chat session is rejected", "[AgentRuntime]") {
   TempEnv env;
   index::Database db(env.dbPath());
