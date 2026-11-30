@@ -76,6 +76,22 @@ def main():
                   "blocker" in stderr,
                   f"stderr tail: {stderr[-300:]!r}")
 
+        # An upgrade mustn't stop a server over a level that used to be ignored.
+        write_config(workdir, workdir / "vault")
+        config = workdir / "config.toml"
+        valid = config.read_text()
+        for level in ("trace", "debug", "info", "warn", "error", "warning"):
+            text, subs = re.subn(r'(?m)^level = "info"', f'level = "{level}"', valid)
+            if subs != 1:
+                sys.exit(f"config.example.toml changed shape: log level lines={subs}")
+            config.write_text(text)
+            proc = subprocess.run([server, "--reindex"], cwd=workdir, capture_output=True,
+                                  text=True, timeout=30)
+            warned = f'unknown [log] level "{level}", using "info"' in proc.stdout
+            check(f"[log] level = {level}: runs, warns only if unknown",
+                  proc.returncode == 0 and warned == (level == "warning"),
+                  f"exit status {proc.returncode}; output: {(proc.stdout + proc.stderr)[-300:]!r}")
+
     if failures:
         print(f"\n{failures} check(s) failed")
         sys.exit(1)

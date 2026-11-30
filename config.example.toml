@@ -202,4 +202,6 @@ write_access = false
 # """
 
 [log]
+# wiki-server only. Warnings and errors are always logged, so "error" is the
+# same as "warn". Release builds have no trace lines.
 level = "info"   # trace | debug | info | warn | error

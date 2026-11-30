@@ -55,6 +55,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -142,6 +143,24 @@ int runReindex(const wikicore::config::AppConfig& cfg, wikicore::index::Database
 
 }  // namespace
 
+// The logger always writes warnings, whatever the level, so "error" is the
+// same as "warn".
+static void applyLogLevel(const std::string& level) {
+  static const std::map<std::string, trantor::Logger::LogLevel> kLevels = {
+      {"trace", trantor::Logger::kTrace}, {"debug", trantor::Logger::kDebug},
+      {"info", trantor::Logger::kInfo},   {"warn", trantor::Logger::kWarn},
+      {"error", trantor::Logger::kError},
+  };
+  const auto it = kLevels.find(level);
+  if (it != kLevels.end()) {
+    trantor::Logger::setLogLevel(it->second);
+    return;
+  }
+  trantor::Logger::setLogLevel(trantor::Logger::kInfo);
+  LOG_WARN << "unknown [log] level \"" << level
+           << "\", using \"info\" (trace, debug, info, warn or error)";
+}
+
 static int runWikiServer(int argc, char** argv) {
   if (argc > 1 && std::string(argv[1]) == "--version") {
     std::cout << wikicore::versionString() << "\n";
@@ -153,6 +172,7 @@ static int runWikiServer(int argc, char** argv) {
   const std::string configPath =
       std::filesystem::exists("config.toml") ? "config.toml" : "config.example.toml";
   const wikicore::config::AppConfig cfg = wikicore::config::AppConfig::load(configPath);
+  applyLogLevel(cfg.logLevel);
 
   wikicore::index::Database db(cfg.dbPath);
   // migrate + integrity_check; a torn file from an SBC power-loss is

@@ -8,6 +8,14 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+### Fixed
+
+- `[log] level` in `config.toml` now takes effect. Before, the server read
+  it but ignored it. Warnings and errors are always logged, so `error` is
+  the same as `warn`. An unknown value logs a warning and means `info`. The
+  first line (`starting, ...`) is always logged, and the embedding model's
+  own output isn't affected.
+
 ## [0.22.1] - 2026-11-30
 
 ### Fixed

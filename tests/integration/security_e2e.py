@@ -3067,6 +3067,11 @@ def run_checks(sandbox, vault, server_bin):
     check("VaultWatcher swept the externally-deleted file from the index",
           "external/dropped.md" not in paths, f"paths={paths}")
 
+    # The config sets [log] level = "warn"; "starting" is logged before it is read.
+    with open(os.path.join(sandbox, "server.log")) as f:
+        info_lines = [line for line in f if " INFO " in line and "starting, " not in line]
+    check("[log] level = warn leaves out info lines", not info_lines, f"lines={info_lines[:3]!r}")
+
     if os.geteuid() != 0:  # root ignores file permissions
         closed_dir = os.path.join(vault, "closed")
         os.mkdir(closed_dir, 0)
