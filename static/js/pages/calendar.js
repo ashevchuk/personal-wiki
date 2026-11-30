@@ -252,8 +252,8 @@ window.WikiPages = window.WikiPages || {};
       return;
     }
 
-    var anchor = new Date();
-    var viewMode = "month"; // "month" | "week" | "day"
+    var anchor;
+    var viewMode; // "month" | "week" | "day"
 
     container.classList.add("content--calendar");
     container.innerHTML =
@@ -342,8 +342,7 @@ window.WikiPages = window.WikiPages || {};
         yearOptions.push({ value: y, label: String(y) });
       }
       function jump(nextMonth, nextYear) {
-        anchor = new Date(nextYear, nextMonth, 1);
-        load();
+        navigate(viewMode, new Date(nextYear, nextMonth, 1));
       }
       var monthDd = WikiDropdown.create({
         options: monthOptions,
@@ -387,12 +386,17 @@ window.WikiPages = window.WikiPages || {};
       var widget = WikiDateTimePicker.createCalendarWidget({
         initialIso: isoFromDate(anchor),
         onSelect: function (iso) {
-          anchor = dateFromIso(iso);
-          popup.hidden = true;
-          load();
+          closePopup();
+          navigate(viewMode, dateFromIso(iso));
         },
       });
       popup.appendChild(widget.element);
+
+      // Listens on document only while open, like WikiDropdown.
+      function closePopup() {
+        document.removeEventListener("click", closePopup);
+        popup.hidden = true;
+      }
       popup.addEventListener("click", function (ev) {
         ev.stopPropagation();
       });
@@ -400,16 +404,14 @@ window.WikiPages = window.WikiPages || {};
       trigger.addEventListener("click", function (ev) {
         ev.stopPropagation();
         if (!popup.hidden) {
-          popup.hidden = true;
+          closePopup();
           return;
         }
         var rect = trigger.getBoundingClientRect();
         popup.style.top = rect.bottom + 4 + "px";
         popup.style.left = rect.left + "px";
         popup.hidden = false;
-      });
-      document.addEventListener("click", function () {
-        popup.hidden = true;
+        document.addEventListener("click", closePopup);
       });
 
       label.innerHTML = "";
@@ -480,15 +482,39 @@ window.WikiPages = window.WikiPages || {};
         });
     }
 
-    function step(direction) {
-      if (viewMode === "day") {
-        anchor = addDays(anchor, direction);
-      } else if (viewMode === "week") {
-        anchor = addDays(anchor, direction * 7);
-      } else {
-        anchor = new Date(anchor.getFullYear(), anchor.getMonth() + direction, 1);
+    // ?view=&date=; a missing or invalid value means month / today.
+    function readLocation() {
+      var params = new URLSearchParams(location.search);
+      var view = params.get("view");
+      var iso = params.get("date") || "";
+      var date = dateFromIso(iso);
+      viewMode = viewButtons.hasOwnProperty(view) ? view : "month";
+      anchor = isoFromDate(date) === iso ? date : new Date();
+    }
+
+    function navigate(nextView, nextAnchor) {
+      var changed = nextView !== viewMode || isoFromDate(nextAnchor) !== isoFromDate(anchor);
+      viewMode = nextView;
+      anchor = nextAnchor;
+      if (changed) {
+        // location.pathname: a bare "?..." would resolve against <base>.
+        history.pushState(
+          null,
+          "",
+          location.pathname + "?view=" + viewMode + "&date=" + isoFromDate(anchor)
+        );
       }
       load();
+    }
+
+    function step(direction) {
+      if (viewMode === "day") {
+        navigate(viewMode, addDays(anchor, direction));
+      } else if (viewMode === "week") {
+        navigate(viewMode, addDays(anchor, direction * 7));
+      } else {
+        navigate(viewMode, new Date(anchor.getFullYear(), anchor.getMonth() + direction, 1));
+      }
     }
 
     document.getElementById("cal-prev").addEventListener("click", function () {
@@ -498,23 +524,27 @@ window.WikiPages = window.WikiPages || {};
       step(1);
     });
     document.getElementById("cal-today").addEventListener("click", function () {
-      anchor = new Date();
-      load();
+      navigate(viewMode, new Date());
     });
     body.addEventListener("click", function (ev) {
       var dayNum = ev.target.closest(".calendar-day-num");
       if (!dayNum) return;
-      anchor = dateFromIso(dayNum.dataset.date);
-      viewMode = "day";
-      load();
+      navigate("day", dateFromIso(dayNum.dataset.date));
+      // The re-render removes the clicked button, which would drop
+      // keyboard focus back to the top of the page.
+      label.querySelector(".calendar-jump-trigger").focus();
     });
     Object.keys(viewButtons).forEach(function (mode) {
       viewButtons[mode].addEventListener("click", function () {
-        viewMode = mode;
-        load();
+        navigate(mode, anchor);
       });
     });
+    window.addEventListener("popstate", function () {
+      readLocation();
+      load();
+    });
 
+    readLocation();
     load();
   };
 })();

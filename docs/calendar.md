@@ -74,6 +74,14 @@ The Month view's dimmed days from the previous and next months show their
 events too. Clicking a day's number in either view opens that day in Day
 view; today's opens scrolled to the current hour.
 
+## Linking to a view
+
+The URL holds the current view and date, so a reload keeps them and the
+browser's Back and Forward buttons step through them:
+`/calendar?view=week&date=2026-12-07`. `view` is `month`, `week` or `day`;
+`date` is any `YYYY-MM-DD` day in the period to show. A missing or invalid
+value means the Month view or today.
+
 ## Multiple calendars
 
 There's no separate "calendar" entity to create. "Multiple calendars" is

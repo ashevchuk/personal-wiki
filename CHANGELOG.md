@@ -15,6 +15,9 @@ binaries — check a running/built copy with `wiki-server --version` or
 - Calendar: clicking a day's number opens it in the Day view, the first
   day of a month shows the month's name, and today's Day view opens
   scrolled to the current hour, without a second date heading.
+- Calendar: the view and date are in the URL (`?view=week&date=2026-12-07`),
+  so a reload keeps them, a link can point to them, and Back and Forward
+  step through them.
 - Editor: in the green theme, inline code and active toolbar buttons use
   the theme colors.
 
@@ -28,6 +31,10 @@ binaries — check a running/built copy with `wiki-server --version` or
   and next months.
 - Calendar: moving quickly between periods no longer leaves the page
   showing an earlier request's events or error.
+- Calendar: opening a day by its number keeps keyboard focus on the date
+  in the toolbar.
+- The calendar's date popup no longer leaves click listeners behind each
+  time it is recreated.
 - Editor: the buttons below the editor have the same size and alignment.
 
 ## [0.19.0] - 2026-11-29
