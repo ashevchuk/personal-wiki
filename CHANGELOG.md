@@ -8,6 +8,8 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-11-30
+
 ### Changed
 
 - Search page: the query, filters and page number are in the URL, so a
