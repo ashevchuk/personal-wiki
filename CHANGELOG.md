@@ -18,8 +18,9 @@ binaries — check a running/built copy with `wiki-server --version` or
 - Calendar: the view and date are in the URL (`?view=week&date=2026-12-07`),
   so a reload keeps them, a link can point to them, and Back and Forward
   step through them.
-- Editor: in the green theme, inline code and active toolbar buttons use
-  the theme colors.
+- Editor: in the green theme, code, active toolbar buttons, Markdown
+  syntax and the image dialog use the theme colors, and code uses the
+  theme font.
 
 ### Fixed
 
