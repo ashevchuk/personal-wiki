@@ -135,7 +135,9 @@ sudo cp "$staging/config.example.toml" "$INSTALL_ROOT/config.example.toml"
 sudo mkdir -p "$INSTALL_ROOT/share/wiki/systemd"
 sudo cp "$staging"/share/wiki/systemd/* "$INSTALL_ROOT/share/wiki/systemd/"
 sudo mkdir -p "$INSTALL_ROOT/vault_data"
-sudo chown -R wiki:wiki "$INSTALL_ROOT"
+# Only mismatched files: chown updates ctime even when nothing changes, and
+# the trash list uses ctime as the deletion time.
+sudo find "$INSTALL_ROOT" \( ! -user wiki -o ! -group wiki \) -exec chown -h wiki:wiki {} +
 log "installed into $INSTALL_ROOT/"
 
 # 8. systemd unit — the shipped unit hardcodes /opt/wiki, so a

@@ -27,6 +27,9 @@ binaries — check a running/built copy with `wiki-server --version` or
 - Account page: frequent MCP activity no longer hides the Draft and Chat
   activity lists or deletes their entries. The limits on listed and stored
   entries now apply to Draft, Chat and everything else separately.
+- `wiki-ops.sh deploy`/`update` and `wiki-install.sh` no longer reset the
+  deletion times shown in the trash: they change the owner only of files
+  that don't already have the right one.
 - Calendar event dialog: the "All day" checkbox and the repeat end options
   follow the theme colors.
 - Account page: disabled Newer and Older buttons look disabled.

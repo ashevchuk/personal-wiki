@@ -1281,7 +1281,7 @@ sudo cp '$remote_staging/config.example.toml' '$install_root/config.example.toml
 sudo mkdir -p '$install_root/share/wiki/systemd'; \
 sudo cp '$remote_staging'/share/wiki/systemd/* '$install_root/share/wiki/systemd/'; \
 sudo mkdir -p '$install_root/vault_data'; \
-sudo chown -R '$user':'$user' '$install_root'; \
+$(chown_mismatched_cmd "$user" "$install_root"); \
 sudo rm -rf '$stage'"
 }
 
@@ -1363,13 +1363,13 @@ cmd_deploy_container() {
   case "$variant" in
     container-arm|container-release) env_prefix="${env_prefix}WIKI_IMAGE_TAG='$image_tag' " ;;
   esac
-  # chown -R 1000:1000, not just mkdir -p: the image runs as a fixed
+  # chown to 1000:1000, not just mkdir -p: the image runs as a fixed
   # uid/gid 1000 (Dockerfile, see docker-compose.yml's own comment on
   # why) — a freshly `mkdir -p`'d directory over ssh is root:root, which
   # a uid-1000 process can traverse but not write into, so the container
   # crash-looped on every first deploy to a brand new install_root with
   # "unable to open database file" before this — confirmed live, not a
-  # hypothetical. -R also self-heals the other documented caveat
+  # hypothetical. Recursing also self-heals the other documented caveat
   # (docker-compose.yml: "if your host user is a different uid, chown -R
   # 1000:1000 vault_data") when this install_root previously held a
   # native/cross binary deployment's own vault_data, owned by whatever
@@ -1378,7 +1378,15 @@ cmd_deploy_container() {
   # sudo's env_reset regardless of this target's own env_keep config —
   # a bare `VAR=val sudo cmd` sets the variable for sudo itself, not for
   # the command sudo then execs.
-  remote_sh "sudo mkdir -p '$install_root/vault_data' && sudo chown -R 1000:1000 '$install_root/vault_data' && cd '$install_root' && sudo env ${env_prefix}docker compose $compose_flags up -d"
+  remote_sh "sudo mkdir -p '$install_root/vault_data' && $(chown_mismatched_cmd 1000 "$install_root/vault_data") && cd '$install_root' && sudo env ${env_prefix}docker compose $compose_flags up -d"
+}
+
+# Prints a command giving everything under DIR to OWNER:OWNER. Skips files
+# that already match: chown updates ctime even when nothing changes, and
+# the trash list uses ctime as the deletion time.
+chown_mismatched_cmd() {
+  local owner=$1 dir=$2
+  printf '%s' "sudo find '$dir' \\( ! -user '$owner' -o ! -group '$owner' \\) -exec chown -h '$owner:$owner' {} +"
 }
 
 DEPLOY_BACKUPS_TO_KEEP=5
