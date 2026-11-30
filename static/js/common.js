@@ -52,9 +52,12 @@ window.WikiCommon = (function () {
 
   // A UTC timestamp from the server in the browser's time zone. Not for
   // due/done dates: they have no zone, and converting could change the day.
+  // Any other format (front matter can be edited by hand) is returned as is:
+  // Date would guess a zone or even a date ("draft 1" becomes 2001-01-01).
   function formatTimestamp(iso, withSeconds) {
-    var d = new Date(iso || "");
-    if (isNaN(d.getTime())) return iso || "";
+    var isUtc = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(iso || "");
+    var d = new Date(iso);
+    if (!isUtc || isNaN(d.getTime())) return iso || "";
     function pad(n) {
       return String(n).padStart(2, "0");
     }
