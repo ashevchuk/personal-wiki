@@ -2272,6 +2272,18 @@ def run_checks(sandbox, vault, server_bin):
     status, _, body = admin.get_json("/api/search?q=systemd")
     paths = [r["path"] for r in body["results"]]
     check("admin search: sees both", "notes/private.md" in paths, f"paths={paths}")
+    for query in ("", "q=systemd"):
+        _, _, anon_body = anon.get_json(f"/api/search?{query}")
+        _, _, admin_body = admin.get_json(f"/api/search?{query}")
+        check(f"search?{query}: total counts only what the caller may see",
+              anon_body["total"] == len(anon_body["results"])
+              and admin_body["total"] == len(admin_body["results"])
+              and anon_body["total"] < admin_body["total"] and not anon_body["hasMore"],
+              f"anon={anon_body['total']} admin={admin_body['total']}")
+    _, _, past_end = anon.get_json("/api/search?offset=100000")
+    check("search past the end: no results, same total, no next page",
+          past_end["results"] == [] and past_end["total"] > 0 and not past_end["hasMore"],
+          f"body={past_end!r}")
 
     status, _, body = anon.get("/api/nav/tree")
     tree = json.loads(body)

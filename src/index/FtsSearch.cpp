@@ -144,7 +144,9 @@ std::vector<int64_t> reciprocalRankFusion(const std::vector<int64_t>& bm25Ranked
 
   std::vector<std::pair<int64_t, double>> ranked(scores.begin(), scores.end());
   std::sort(ranked.begin(), ranked.end(),
-            [](const auto& a, const auto& b) { return a.second > b.second; });
+            [](const auto& a, const auto& b) {
+              return a.second != b.second ? a.second > b.second : a.first < b.first;
+            });
 
   std::vector<int64_t> result;
   result.reserve(ranked.size());
@@ -172,7 +174,8 @@ std::vector<SearchResultItem> runQuery(Statement& stmt, bool highlighted) {
 
 }  // namespace
 
-std::vector<SearchResultItem> FtsSearch::search(const SearchQuery& query) const {
+std::vector<SearchResultItem> FtsSearch::search(const SearchQuery& query,
+                                                int64_t* total) const {
   // Built once, used both to decide the query mode AND as the actual
   // bound MATCH text below — also correctly demotes an all-whitespace
   // query.text (e.g. "   ") to browse mode, which a plain
@@ -191,11 +194,29 @@ std::vector<SearchResultItem> FtsSearch::search(const SearchQuery& query) const 
   // provider_->embed() itself failing.
   if (textSearch && provider_ != nullptr &&
       EmbeddingsRuntimeConfig(db_).isVectorSearchEnabled()) {
-    if (auto hybridResults = tryHybridSearch(query, matchExpr)) {
+    if (auto hybridResults = tryHybridSearch(query, matchExpr, total)) {
       return std::move(*hybridResults);
     }
   }
 #endif
+
+  std::ostringstream from;
+  if (textSearch) {
+    from << "FROM documents_fts JOIN documents d ON d.rowid_id = documents_fts.rowid "
+         << "WHERE documents_fts MATCH ? AND (? = 1 OR d.visibility = 'public')";
+  } else {
+    from << "FROM documents d WHERE (? = 1 OR d.visibility = 'public')";
+  }
+  appendCommonFilterSql(from, query);
+
+  if (total) {
+    Statement count(db_.handle(), "SELECT COUNT(*) " + from.str() + ";");
+    int idx = 1;
+    if (textSearch) count.bind(idx++, matchExpr);
+    count.bind(idx++, static_cast<int64_t>(query.includePrivate ? 1 : 0));
+    bindCommonFilters(count, idx, query);
+    *total = count.step() ? count.columnInt64(0) : 0;
+  }
 
   std::ostringstream sql;
   if (textSearch) {
@@ -203,17 +224,12 @@ std::vector<SearchResultItem> FtsSearch::search(const SearchQuery& query) const 
     // literal "<mark>" — see SearchResultItem::snippet's doc comment.
     sql << "SELECT d.path, d.title, d.visibility, d.updated_at, d.doc_type, "
         << kTagsSubquery << ", "
-        << "snippet(documents_fts, 1, ?, ?, '...', 12) "
-        << "FROM documents_fts JOIN documents d ON d.rowid_id = documents_fts.rowid "
-        << "WHERE documents_fts MATCH ? AND (? = 1 OR d.visibility = 'public')";
+        << "snippet(documents_fts, 1, ?, ?, '...', 12) ";
   } else {
     sql << "SELECT d.path, d.title, d.visibility, d.updated_at, d.doc_type, "
-        << kTagsSubquery << ", d.excerpt "
-        << "FROM documents d "
-        << "WHERE (? = 1 OR d.visibility = 'public')";
+        << kTagsSubquery << ", d.excerpt ";
   }
-
-  appendCommonFilterSql(sql, query);
+  sql << from.str();
 
   // Column order is (title, body, tags_flat) per schema.h — weights make
   // a title hit count for more than the same word buried in the body, and
@@ -223,8 +239,10 @@ std::vector<SearchResultItem> FtsSearch::search(const SearchQuery& query) const 
   // ORDER BY ascending (the default, unchanged) is still correct here —
   // only the relative weighting of columns changes, not the sort
   // direction.
-  sql << (textSearch ? " ORDER BY bm25(documents_fts, 4.0, 1.0, 2.5) "
-                      : " ORDER BY d.updated_at DESC ")
+  // The path breaks ties, so a document can't repeat or go missing
+  // between pages.
+  sql << (textSearch ? " ORDER BY bm25(documents_fts, 4.0, 1.0, 2.5), d.path "
+                      : " ORDER BY d.updated_at DESC, d.path ")
       << "LIMIT ? OFFSET ?;";
 
   Statement stmt(db_.handle(), sql.str());
@@ -280,7 +298,7 @@ std::vector<int64_t> FtsSearch::bm25CandidateRowIds(const SearchQuery& query,
       << "FROM documents_fts JOIN documents d ON d.rowid_id = documents_fts.rowid "
       << "WHERE documents_fts MATCH ? AND (? = 1 OR d.visibility = 'public')";
   appendCommonFilterSql(sql, query);
-  sql << " ORDER BY bm25(documents_fts, 4.0, 1.0, 2.5) LIMIT ?;";
+  sql << " ORDER BY bm25(documents_fts, 4.0, 1.0, 2.5), d.path LIMIT ?;";
 
   Statement stmt(db_.handle(), sql.str());
   int idx = 1;
@@ -292,6 +310,26 @@ std::vector<int64_t> FtsSearch::bm25CandidateRowIds(const SearchQuery& query,
   std::vector<int64_t> rowIds;
   while (stmt.step()) rowIds.push_back(stmt.columnInt64(0));
   return rowIds;
+}
+
+void FtsSearch::removeDisallowed(std::vector<int64_t>& rowIds, const SearchQuery& query) const {
+  if (rowIds.empty()) return;
+  std::ostringstream sql;
+  sql << "SELECT d.rowid_id FROM documents d WHERE d.rowid_id IN (";
+  for (size_t i = 0; i < rowIds.size(); ++i) sql << (i == 0 ? "?" : ",?");
+  sql << ") AND (? = 1 OR d.visibility = 'public')";
+  appendCommonFilterSql(sql, query);
+  sql << ";";
+
+  Statement stmt(db_.handle(), sql.str());
+  int idx = 1;
+  for (auto id : rowIds) stmt.bind(idx++, id);
+  stmt.bind(idx++, static_cast<int64_t>(query.includePrivate ? 1 : 0));
+  bindCommonFilters(stmt, idx, query);
+
+  std::unordered_set<int64_t> allowed;
+  while (stmt.step()) allowed.insert(stmt.columnInt64(0));
+  std::erase_if(rowIds, [&](int64_t id) { return allowed.count(id) == 0; });
 }
 
 std::vector<SearchResultItem> FtsSearch::fetchByRowIds(
@@ -387,7 +425,7 @@ std::vector<SearchResultItem> FtsSearch::fetchByRowIds(
 }
 
 std::optional<std::vector<SearchResultItem>> FtsSearch::tryHybridSearch(
-    const SearchQuery& query, const std::string& matchExpr) const {
+    const SearchQuery& query, const std::string& matchExpr, int64_t* total) const {
   EmbeddingIndexer indexer(db_.handle());
   if (!indexer.currentDimensions().has_value()) {
     return std::nullopt;  // nothing indexed yet — fall back to plain FTS5
@@ -463,7 +501,13 @@ std::optional<std::vector<SearchResultItem>> FtsSearch::tryHybridSearch(
     semanticCandidates.push_back(neighbor.documentRowId);
   }
 
-  const std::vector<int64_t> merged = reciprocalRankFusion(bm25Candidates, semanticCandidates);
+  std::vector<int64_t> merged = reciprocalRankFusion(bm25Candidates, semanticCandidates);
+  // Before counting and slicing: the semantic candidates ignore visibility
+  // and filters, so they would leave gaps in pages, and the total would
+  // reveal private documents.
+  removeDisallowed(merged, query);
+
+  if (total) *total = static_cast<int64_t>(merged.size());
 
   if (query.offset >= static_cast<int>(merged.size())) {
     return std::vector<SearchResultItem>{};
@@ -474,17 +518,6 @@ std::optional<std::vector<SearchResultItem>> FtsSearch::tryHybridSearch(
   const std::vector<int64_t> page(merged.begin() + static_cast<long>(start),
                                    merged.begin() + static_cast<long>(end));
 
-  // NOTE (accepted, not fixed here): tag/docType/folderPrefix filtering
-  // happens INSIDE fetchByRowIds(), which runs AFTER this page slice is
-  // already cut from `merged` — a semantic candidate that fails the
-  // filter is silently dropped from its page rather than backfilled from
-  // further down `merged`, so an active filter can return fewer than
-  // `query.limit` results even when more real matches exist deeper in
-  // the ranked list. Not a correctness bug (no wrong document is ever
-  // shown, which is what was actually reported and fixed) — a page
-  // running short is a separate completeness nuance, not worth the
-  // bigger restructure (filtering semantic candidates against
-  // document_tags/doc_type BEFORE the RRF merge) on a vault this size.
   const std::unordered_set<int64_t> bm25Set(bm25Candidates.begin(), bm25Candidates.end());
   return fetchByRowIds(page, bm25Set, query);
 }

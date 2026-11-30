@@ -8,6 +8,24 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+### Changed
+
+- Search page: the query, filters and page number are in the URL, so a
+  reload or returning from a document keeps them. Back and Forward step
+  through the pages. The pager shows the page count, and changing the page
+  scrolls to the top.
+- `GET /api/search` also returns `total`, the number of results on all
+  pages.
+
+### Fixed
+
+- Search: documents that rank equally or were updated at the same time
+  keep the same order, so none repeats or goes missing between pages.
+- Search with embeddings: a filter or a private document could end the
+  list of pages too early.
+- Search page: a slower, older request no longer replaces newer results,
+  and disabled Prev and Next buttons look disabled.
+
 ## [0.21.0] - 2026-11-30
 
 ### Changed

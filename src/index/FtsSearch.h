@@ -108,7 +108,10 @@ class FtsSearch {
         maxSemanticDistance_(maxSemanticDistance),
         maxSemanticCandidates_(maxSemanticCandidates) {}
 
-  std::vector<SearchResultItem> search(const SearchQuery& query) const;
+  // `total`, if given, receives how many results all pages have together,
+  // counting only documents the query is allowed to return.
+  std::vector<SearchResultItem> search(const SearchQuery& query,
+                                       int64_t* total = nullptr) const;
 
   // Unranked FTS5 MATCH over title/body/tags_flat, visibility-gated the
   // same way as search(). Empty/whitespace text returns an empty list
@@ -127,7 +130,7 @@ class FtsSearch {
   // search — no document_embeddings table yet, or provider_->embed()
   // itself failing (network error for the cloud provider, etc.).
   std::optional<std::vector<SearchResultItem>> tryHybridSearch(
-      const SearchQuery& query, const std::string& matchExpr) const;
+      const SearchQuery& query, const std::string& matchExpr, int64_t* total) const;
 
   // rowid-only BM25 ranking (same filters/weights as the plain-FTS5 path
   // in search(), just without the metadata SELECT) — used to build one
@@ -136,6 +139,10 @@ class FtsSearch {
   std::vector<int64_t> bm25CandidateRowIds(const SearchQuery& query,
                                             const std::string& matchExpr,
                                             int candidateLimit) const;
+
+  // Drops rowids of documents `query` may not return (private, or not
+  // matching its filters), keeping the order of the rest.
+  void removeDisallowed(std::vector<int64_t>& rowIds, const SearchQuery& query) const;
 
   // Fetches full SearchResultItem metadata for exactly `orderedRowIds`,
   // returned in that SAME order (SQL's `IN (...)` makes no ordering

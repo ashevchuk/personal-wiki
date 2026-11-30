@@ -6,8 +6,10 @@
 
 namespace wikicore::controllers {
 
-// GET /api/search?q=&tag=&type= — JSON array of matching documents,
-// visibility-gated by the caller's auth state. No HTML here — see
+// GET /api/search?q=&tag=&type=&offset= — up to 50 matching documents,
+// visibility-gated by the caller's auth state:
+// {results, offset, total, hasMore}. `total` counts all pages and only
+// documents the caller may see. No HTML here — see
 // docs/architecture.md's frontend section; static/js/pages/search.js
 // renders the results (including the snippet's <mark> highlighting,
 // mirroring the same escape-then-substitute order this file's own

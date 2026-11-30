@@ -1,9 +1,13 @@
 #include "index/Database.h"
 #include "index/FtsSearch.h"
 #include "index/IndexUpdater.h"
+#ifdef WIKI_ENABLE_SQLITE_VEC
+#include "embeddings/EmbeddingProvider.h"
+#endif
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <filesystem>
 
 namespace fs = std::filesystem;
@@ -45,6 +49,35 @@ DocumentIndexEntry makeEntry(std::string path, std::string title,
   e.excerpt = e.body.substr(0, 100);
   return e;
 }
+
+// Every page of `query`, checking that only the last one can be short and
+// that each page reports the same total.
+std::vector<std::string> allPages(const FtsSearch& search, SearchQuery query, int pageSize) {
+  std::vector<std::string> paths;
+  query.limit = pageSize;
+  int64_t total = -1;
+  do {
+    query.offset = static_cast<int>(paths.size());
+    int64_t pageTotal = -1;
+    const auto page = search.search(query, &pageTotal);
+    if (total >= 0) REQUIRE(pageTotal == total);
+    total = pageTotal;
+    const auto left = total - query.offset;
+    REQUIRE(static_cast<int64_t>(page.size()) == std::min<int64_t>(pageSize, left));
+    for (const auto& item : page) paths.push_back(item.path);
+  } while (static_cast<int64_t>(paths.size()) < total);
+  return paths;
+}
+
+#ifdef WIKI_ENABLE_SQLITE_VEC
+// Every text gets the same vector, so every document is a semantic match.
+class SameVectorProvider : public wikicore::embeddings::EmbeddingProvider {
+ public:
+  std::vector<float> embed(const std::string&) override { return {1.0f, 0.0f, 0.0f, 0.0f}; }
+  std::size_t dimensions() const override { return 4; }
+  std::string modelIdentifier() const override { return "same-vector"; }
+};
+#endif
 
 }  // namespace
 
@@ -277,3 +310,97 @@ TEST_CASE("FtsSearch matchingPaths is FTS MATCH over body, visibility-gated, "
   REQUIRE(byTitle.size() == 1);
   REQUIRE(byTitle[0] == "pub.md");
 }
+
+TEST_CASE("FtsSearch pages keep a fixed order when documents tie", "[FtsSearch]") {
+  TempDb db;
+  Database database(db.path());
+  database.migrate();
+  IndexUpdater updater(database);
+  for (const std::string name : {"e", "b", "g", "a", "f", "c", "d"}) {
+    updater.upsertOne(makeEntry(name + ".md", "Same", "public", "note", {}, "same body"));
+  }
+  const std::vector<std::string> byPath = {"a.md", "b.md", "c.md", "d.md",
+                                           "e.md", "f.md", "g.md"};
+
+  FtsSearch search(database);
+  REQUIRE(allPages(search, SearchQuery{}, 3) == byPath);
+  SearchQuery text;
+  text.text = "same";
+  REQUIRE(allPages(search, text, 3) == byPath);
+}
+
+TEST_CASE("FtsSearch total counts only what the query may return", "[FtsSearch]") {
+  TempDb db;
+  Database database(db.path());
+  database.migrate();
+  IndexUpdater updater(database);
+  updater.upsertOne(makeEntry("a.md", "A", "public", "note", {"x"}, "apple"));
+  updater.upsertOne(makeEntry("b.md", "B", "public", "recipe", {"x"}, "apple"));
+  updater.upsertOne(makeEntry("c.md", "C", "public", "note", {}, "banana"));
+  updater.upsertOne(makeEntry("secret.md", "S", "private", "note", {"x"}, "apple"));
+
+  FtsSearch search(database);
+  const auto total = [&](SearchQuery q) {
+    int64_t result = -1;
+    search.search(q, &result);
+    return result;
+  };
+  for (const bool admin : {false, true}) {
+    INFO("admin=" << admin);
+    SearchQuery q;
+    q.includePrivate = admin;
+    REQUIRE(total(q) == (admin ? 4 : 3));
+    q.text = "apple";
+    REQUIRE(total(q) == (admin ? 3 : 2));
+    q.tags = {"x"};
+    q.docTypes = {"note"};
+    REQUIRE(total(q) == (admin ? 2 : 1));
+    q.offset = 100;
+    REQUIRE(total(q) == (admin ? 2 : 1));
+    q.text = "nothing";
+    REQUIRE(total(q) == 0);
+  }
+}
+
+#ifdef WIKI_ENABLE_SQLITE_VEC
+TEST_CASE("FtsSearch hybrid pages and total skip documents the query may not return",
+          "[FtsSearch]") {
+  TempDb db;
+  Database database(db.path());
+  database.migrate();
+  SameVectorProvider provider;
+  IndexUpdater updater(database, &provider);
+  // IndexUpdater doesn't embed very short documents.
+  std::string filler;
+  for (int i = 0; i < 50; ++i) filler += " filler";
+  // Semantic matches only: they don't contain the search word.
+  updater.upsertOne(makeEntry("secret.md", "S", "private", "note", {"x"}, "banana" + filler));
+  updater.upsertOne(makeEntry("untagged.md", "U", "public", "note", {}, "banana" + filler));
+  updater.upsertOne(makeEntry("tagged.md", "T", "public", "note", {"x"}, "banana" + filler));
+  for (const std::string name : {"c", "a", "b"}) {
+    updater.upsertOne(makeEntry(name + ".md", "Same", "public", "note", {"x"}, "apple" + filler));
+  }
+  updater.flushEmbeddings();
+
+  FtsSearch search(database, &provider, 0.5, 100);
+  const auto sorted = [](std::vector<std::string> paths) {
+    std::sort(paths.begin(), paths.end());
+    return paths;
+  };
+  SearchQuery q;
+  q.text = "apple";
+  for (const int pageSize : {1, 2, 50}) {
+    INFO("pageSize=" << pageSize);
+    q.includePrivate = false;
+    q.tags = {};
+    REQUIRE(sorted(allPages(search, q, pageSize)) ==
+            std::vector<std::string>{"a.md", "b.md", "c.md", "tagged.md", "untagged.md"});
+    q.tags = {"x"};
+    REQUIRE(sorted(allPages(search, q, pageSize)) ==
+            std::vector<std::string>{"a.md", "b.md", "c.md", "tagged.md"});
+    q.includePrivate = true;
+    REQUIRE(sorted(allPages(search, q, pageSize)) ==
+            std::vector<std::string>{"a.md", "b.md", "c.md", "secret.md", "tagged.md"});
+  }
+}
+#endif

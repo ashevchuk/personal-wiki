@@ -121,7 +121,18 @@ window.WikiPages = window.WikiPages || {};
     root.appendChild(toggle);
     root.appendChild(menu);
     mount.appendChild(root);
-    return { selected: selectedList };
+    return {
+      setSelected: function (values) {
+        selected = {};
+        values.forEach(function (v) {
+          selected[v] = true;
+        });
+        menu.querySelectorAll("input").forEach(function (cb) {
+          cb.checked = !!selected[cb.value];
+        });
+        updateToggleLabel();
+      },
+    };
   }
 
   function renderResults(resultsEl, results) {
@@ -159,42 +170,38 @@ window.WikiPages = window.WikiPages || {};
   // shared-config mechanism exists between the two).
   var PAGE_SIZE = 50;
 
-  // offset === 0 && !hasMore (one short page, or zero results) means
-  // there's nothing to page through at all -- render nothing rather than
-  // a pager with both buttons permanently disabled.
-  function renderPager(pagerEl, offset, hasMore, onPrev, onNext) {
-    if (offset === 0 && !hasMore) {
+  function renderPager(pagerEl, page, pageCount, onPage) {
+    if (pageCount <= 1) {
       pagerEl.innerHTML = "";
       return;
     }
     pagerEl.innerHTML =
       '<button type="button" class="search-pager-prev"' +
-      (offset === 0 ? " disabled" : "") +
+      (page === 1 ? " disabled" : "") +
       ">Prev</button>" +
+      '<span class="search-pager-status">' +
+      page +
+      " / " +
+      pageCount +
+      "</span>" +
       '<button type="button" class="search-pager-next"' +
-      (hasMore ? "" : " disabled") +
+      (page === pageCount ? " disabled" : "") +
       ">Next</button>";
-    pagerEl.querySelector(".search-pager-prev").addEventListener("click", onPrev);
-    pagerEl.querySelector(".search-pager-next").addEventListener("click", onNext);
+    pagerEl.querySelector(".search-pager-prev").addEventListener("click", function () {
+      onPage(page - 1);
+    });
+    pagerEl.querySelector(".search-pager-next").addEventListener("click", function () {
+      onPage(page + 1);
+    });
   }
 
   window.WikiPages.renderSearch = function (container) {
     document.getElementById("page-title").textContent = "Search — wiki";
 
-    var params = new URLSearchParams(location.search);
-    var qValue = params.get("q") || "";
-    // Comma-separated — matches what buildQuery() on the server now
-    // splits both params on (SearchRoutes.cpp), and what the multiselect
-    // below joins its checked boxes into.
-    var tagValues = (params.get("tag") || "").split(",").filter(Boolean);
-    var typeValues = (params.get("type") || "").split(",").filter(Boolean);
-
     container.innerHTML =
       "<h1>Search</h1>" +
       '<form id="search-form" class="search-form" onsubmit="return false">' +
-      '<input type="search" name="q" placeholder="Search documents..." value="' +
-      escapeHtml(qValue) +
-      '" autofocus>' +
+      '<input type="search" name="q" placeholder="Search documents..." autofocus>' +
       '<div id="tag-select-mount"></div>' +
       '<div id="type-select-mount"></div>' +
       "</form>" +
@@ -204,49 +211,82 @@ window.WikiPages = window.WikiPages || {};
     var form = document.getElementById("search-form");
     var resultsEl = document.getElementById("results");
     var pagerEl = document.getElementById("search-pager");
-    var selectedTags = tagValues;
-    var selectedTypes = typeValues;
-    var offset = 0;
+    var selectedTags, selectedTypes, page;
+    var latestRequest = 0;
 
-    function runSearch() {
+    // ?q=&tag=&type=&page=; tag and type are comma-separated, like the API's.
+    // A missing or invalid page means the first one.
+    function readLocation() {
+      var params = new URLSearchParams(location.search);
+      form.q.value = params.get("q") || "";
+      selectedTags = (params.get("tag") || "").split(",").filter(Boolean);
+      selectedTypes = (params.get("type") || "").split(",").filter(Boolean);
+      var pageParam = params.get("page") || "";
+      page = /^[1-9]\d{0,5}$/.test(pageParam) ? Number(pageParam) : 1;
+    }
+
+    function searchParams() {
       var q = new URLSearchParams();
       if (form.q.value) q.set("q", form.q.value);
       if (selectedTags.length > 0) q.set("tag", selectedTags.join(","));
       if (selectedTypes.length > 0) q.set("type", selectedTypes.join(","));
-      if (offset > 0) q.set("offset", String(offset));
-      fetch(basePath() + "/api/search?" + q.toString(), { credentials: "same-origin" })
+      return q;
+    }
+
+    // A new page gets its own history entry; typing and filters update the
+    // current one, or Back would step through every keystroke.
+    function writeLocation(method) {
+      var q = searchParams();
+      if (page > 1) q.set("page", String(page));
+      // location.pathname: a bare "?..." would resolve against <base>.
+      history[method](null, "", location.pathname + (q.toString() ? "?" + q : ""));
+    }
+
+    function goToPage(nextPage) {
+      // A double click, before the first click's results replaced the pager.
+      if (nextPage === page) return;
+      page = nextPage;
+      writeLocation("pushState");
+      runSearch().then(function (shown) {
+        if (shown) container.querySelector("h1").scrollIntoView();
+      });
+    }
+
+    // Resolves to whether this search's results were shown: a newer search
+    // may have started in the meantime.
+    function runSearch() {
+      var request = ++latestRequest;
+      var q = searchParams();
+      if (page > 1) q.set("offset", String((page - 1) * PAGE_SIZE));
+      return fetch(basePath() + "/api/search?" + q.toString(), { credentials: "same-origin" })
         .then(function (r) {
+          if (!r.ok) throw new Error("HTTP " + r.status);
           return r.json();
         })
         .then(function (data) {
-          renderResults(resultsEl, data.results || []);
-          renderPager(
-            pagerEl,
-            offset,
-            !!data.hasMore,
-            function () {
-              offset = Math.max(0, offset - PAGE_SIZE);
-              runSearch();
-            },
-            function () {
-              offset += PAGE_SIZE;
-              runSearch();
-            }
-          );
+          if (request !== latestRequest) return false;
+          var pageCount = Math.max(1, Math.ceil(data.total / PAGE_SIZE));
+          if (page > pageCount) {
+            page = pageCount;
+            writeLocation("replaceState");
+            return runSearch();
+          }
+          renderResults(resultsEl, data.results);
+          renderPager(pagerEl, page, pageCount, goToPage);
+          return true;
         })
         .catch(function () {
+          if (request !== latestRequest) return false;
           resultsEl.textContent = "Search failed.";
           pagerEl.innerHTML = "";
+          return false;
         });
     }
 
-    // Any change to the query text or filters invalidates whatever page
-    // the user was on -- an offset that made sense against the old
-    // result set can easily land past the end of the new one (or just
-    // show a confusing, unrelated "page 2"), so every one of these
-    // resets to the first page before re-running.
+    // The old page number means nothing for different results.
     function newSearch() {
-      offset = 0;
+      page = 1;
+      writeLocation("replaceState");
       runSearch();
     }
 
@@ -256,6 +296,8 @@ window.WikiPages = window.WikiPages || {};
       debounceTimer = setTimeout(newSearch, 300);
     }
     form.q.addEventListener("input", debouncedSearch);
+
+    var tagSelect, typeSelect;
 
     // Both option lists are visibility-gated server-side the same way the
     // sidebar's tag cloud is (see NavRoutes.cpp) — an anonymous caller
@@ -276,7 +318,7 @@ window.WikiPages = window.WikiPages || {};
         var typeOpts = results[1].map(function (t) {
           return { value: t.type, count: t.count };
         });
-        createMultiSelect(
+        tagSelect = createMultiSelect(
           document.getElementById("tag-select-mount"),
           "Tags",
           tagOpts,
@@ -286,7 +328,7 @@ window.WikiPages = window.WikiPages || {};
             newSearch();
           }
         );
-        createMultiSelect(
+        typeSelect = createMultiSelect(
           document.getElementById("type-select-mount"),
           "Type",
           typeOpts,
@@ -302,6 +344,17 @@ window.WikiPages = window.WikiPages || {};
         // works fine without them, so this is degraded, not broken.
       });
 
-    newSearch();
+    window.addEventListener("popstate", function () {
+      clearTimeout(debounceTimer);
+      readLocation();
+      if (tagSelect) {
+        tagSelect.setSelected(selectedTags);
+        typeSelect.setSelected(selectedTypes);
+      }
+      runSearch();
+    });
+
+    readLocation();
+    runSearch();
   };
 })();
