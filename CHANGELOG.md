@@ -8,6 +8,8 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+## [0.22.1] - 2026-11-30
+
 ### Fixed
 
 - A change in a vault folder that had become inaccessible, or a link whose
