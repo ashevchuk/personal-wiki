@@ -2043,6 +2043,8 @@ def run_checks(sandbox, vault, server_bin):
     # not public information).
     status, _, _ = anon.get("/api/admin/mcp-audit-log")
     check("anon mcp-audit-log -> 401", status == 401, f"got {status}")
+    status, _, _ = anon.get("/api/admin/mcp-audit-log?source=mcp&before=1")
+    check("anon mcp-audit-log page -> 401", status == 401, f"got {status}")
 
     # Vault backup download (AdminRoutes.cpp / BackupService.h) -- a plain
     # GET, but the full vault contents are exactly the kind of thing that
@@ -2880,6 +2882,18 @@ def run_checks(sandbox, vault, server_bin):
           ("remote:complete_task", "notes/task-priv.md", True) in completions
           and ("remote:complete_task", "notes/cal-pub.md", False) in completions,
           f"rows={sorted(c for c in completions if c[0] == 'remote:complete_task')!r}")
+
+    mcp_rows = [e for e in audit["entries"] if e.get("source") == "mcp"]
+    audit_status, _, older = admin.get_json(
+        f"/api/admin/mcp-audit-log?source=mcp&before={mcp_rows[0]['id']}")
+    check("mcp-audit-log pages back from an entry within one source",
+          audit_status == 200 and len(mcp_rows) > 5 and older["entries"][:5] == mcp_rows[1:6]
+          and older["totals"]["mcp"] >= len(mcp_rows), f"got {audit_status}")
+    for query in ("source=nope&before=5", "source=mcp", "before=5", "source=mcp&before=0",
+                  "source=mcp&before=-1", "source=mcp&before=5x",
+                  "source=mcp&before=99999999999999999999"):
+        audit_status, _, _ = admin.get(f"/api/admin/mcp-audit-log?{query}")
+        check(f"mcp-audit-log?{query} -> 400", audit_status == 400, f"got {audit_status}")
 
     check("remote attach_file source_path is rejected (host LFI)",
           status == 200 and rpc.get("result", {}).get("isError") is True

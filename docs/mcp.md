@@ -240,8 +240,11 @@ absent from `tools/list`, and so is `get_attachment`'s `dest_path`.
 `mcp_audit_log` SQLite table, whether it succeeds or fails**, including
 one rejected for wrong-type arguments (detail `invalid arguments`). Read
 it on the Account page or via `GET /api/admin/mcp-audit-log` (admin
-session, newest first, 200 rows). Turning `write_access` off keeps the
-log.
+session, newest first). Draft (`compose:`), Chat (`chat:`) and all other
+entries are limited separately: the newest 2000 of each are kept and the
+newest 200 of each are returned. `?source=compose|chat|mcp&before=<entry id>`
+returns the next 200 older entries of one of them. Turning `write_access`
+off keeps the log.
 
 ## Protocol revisions
 

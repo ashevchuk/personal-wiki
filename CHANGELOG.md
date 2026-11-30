@@ -8,8 +8,16 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+### Changed
+
+- Account page: the activity lists page back through every stored entry,
+  not only the newest 200.
+
 ### Fixed
 
+- Account page: frequent MCP activity no longer hides the Draft and Chat
+  activity lists or deletes their entries. The limits on listed and stored
+  entries now apply to Draft, Chat and everything else separately.
 - Activity log details, agent chat titles and trash previews no longer end
   in a broken character when the cut falls inside a non-ASCII one.
 

@@ -37,7 +37,11 @@ namespace wikicore::controllers {
 // create_document/update_document call an MCP client made (success or
 // failure, "remote:"-prefixed tool names for calls that came through the
 // HTTP transport, RemoteMcpRoutes.cpp), newest first, capped at 200 rows
+// per source (Draft, Chat, everything else; see McpAuditLog.h)
 // — the accountability half of write access, local or remote alike.
+//   -> {entries: [...], totals: {compose, chat, mcp}}; totals count every
+//   stored row. ?source=compose|chat|mcp&before=<entry id> returns the
+//   next 200 rows of that source older than the given entry.
 //
 // Remote MCP settings (McpRemoteConfig.h) — all admin+CSRF, all take
 // effect immediately (no restart, the whole point of storing this in

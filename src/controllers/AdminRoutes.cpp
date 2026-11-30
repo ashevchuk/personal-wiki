@@ -17,6 +17,7 @@
 #include <drogon/HttpResponse.h>
 
 #include <algorithm>
+#include <charconv>
 #include <stdexcept>
 
 using namespace drogon;
@@ -35,6 +36,25 @@ HttpResponsePtr jsonError(HttpStatusCode status, const std::string& message) {
   auto resp = HttpResponse::newHttpJsonResponse(body);
   resp->setStatusCode(status);
   return resp;
+}
+
+constexpr int kAuditPageRows = 200;
+
+Json::Value auditEntriesToJson(const std::vector<McpAuditEntry>& entries) {
+  Json::Value arr(Json::arrayValue);
+  for (const auto& e : entries) {
+    Json::Value item;
+    item["id"] = static_cast<Json::Int64>(e.id);
+    item["at"] = e.at;
+    item["toolName"] = e.toolName;
+    item["path"] = e.path;
+    item["success"] = e.success;
+    item["detail"] = e.detail;
+    item["tokenLabel"] = e.tokenLabel;
+    item["source"] = e.source;
+    arr.append(item);
+  }
+  return arr;
 }
 
 Json::Value remoteConfigToJson(const McpRemoteConfig& cfg) {
@@ -157,20 +177,29 @@ void registerAdminRoutes(HttpAppFramework& app, VaultRepository& vault,
           callback(*rejection);
           return;
         }
-        Json::Value arr(Json::arrayValue);
-        for (const auto& e : mcpAuditLog.listRecent(200)) {
-          Json::Value item;
-          item["id"] = static_cast<Json::Int64>(e.id);
-          item["at"] = e.at;
-          item["toolName"] = e.toolName;
-          item["path"] = e.path;
-          item["success"] = e.success;
-          item["detail"] = e.detail;
-          item["tokenLabel"] = e.tokenLabel;
-          arr.append(item);
-        }
+        const std::string source = req->getParameter("source");
+        const std::string before = req->getParameter("before");
         Json::Value body;
-        body["entries"] = arr;
+        if (source.empty() && before.empty()) {
+          body["entries"] = auditEntriesToJson(mcpAuditLog.listRecent(kAuditPageRows));
+        } else {
+          int64_t beforeId = 0;
+          const char* end = before.data() + before.size();
+          const auto parsed = std::from_chars(before.data(), end, beforeId);
+          const bool validBefore = parsed.ec == std::errc{} && parsed.ptr == end && beforeId > 0;
+          const bool validSource = source == "compose" || source == "chat" || source == "mcp";
+          if (!validSource || !validBefore) {
+            callback(jsonError(k400BadRequest,
+                               "expected ?source=compose|chat|mcp&before=<entry id>"));
+            return;
+          }
+          body["entries"] =
+              auditEntriesToJson(mcpAuditLog.listBefore(source, beforeId, kAuditPageRows));
+        }
+        for (const char* name : {"compose", "chat", "mcp"}) body["totals"][name] = 0;
+        for (const auto& [name, count] : mcpAuditLog.countBySource()) {
+          body["totals"][name] = static_cast<Json::Int64>(count);
+        }
         callback(HttpResponse::newHttpJsonResponse(body));
       },
       {Get, "wikicore::auth::AuthFilter"});

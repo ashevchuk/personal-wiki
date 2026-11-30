@@ -392,7 +392,7 @@ window.WikiPages = window.WikiPages || {};
     return m[1] + " " + m[2] + " UTC";
   }
 
-  function bindAuditLog(listId, pagerId, entries, emptyMsg) {
+  function bindAuditLog(listId, pagerId, source, entries, total, emptyMsg) {
     var list = document.getElementById(listId);
     var pager = document.getElementById(pagerId);
     if (!list) return;
@@ -400,7 +400,7 @@ window.WikiPages = window.WikiPages || {};
 
     function pageCount() {
       if (!entries.length) return 1;
-      return Math.ceil(entries.length / AUDIT_PAGE_SIZE);
+      return Math.ceil(total / AUDIT_PAGE_SIZE);
     }
 
     function render() {
@@ -442,74 +442,75 @@ window.WikiPages = window.WikiPages || {};
       }
     }
 
+    function showOlderPage() {
+      var needed = Math.min((page + 2) * AUDIT_PAGE_SIZE, total);
+      if (entries.length >= needed) {
+        page += 1;
+        render();
+        return;
+      }
+      pager.querySelector(".audit-pager-newer").disabled = true;
+      pager.querySelector(".audit-pager-older").disabled = true;
+      fetchAuditLog("?source=" + source + "&before=" + entries[entries.length - 1].id)
+        .then(function (data) {
+          entries = entries.concat(data.entries);
+          // Rows can be pruned on the server while the page is open.
+          if (!data.entries.length) total = entries.length;
+          page += 1;
+          render();
+        })
+        .catch(function () {
+          render();
+          pager.querySelector(".audit-pager-status").textContent = "Failed to load.";
+        });
+    }
+
     if (pager && pager.getAttribute("data-wired") !== "1") {
       pager.setAttribute("data-wired", "1");
       pager.querySelector(".audit-pager-newer").addEventListener("click", function () {
         page -= 1;
         render();
       });
-      pager.querySelector(".audit-pager-older").addEventListener("click", function () {
-        page += 1;
-        render();
-      });
+      pager.querySelector(".audit-pager-older").addEventListener("click", showOlderPage);
     }
     render();
   }
 
+  function fetchAuditLog(query) {
+    return fetch(basePath() + "/api/admin/mcp-audit-log" + query, {
+      credentials: "same-origin",
+    }).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    });
+  }
+
   function loadAuditLogs() {
-    fetch(basePath() + "/api/admin/mcp-audit-log", { credentials: "same-origin" })
-      .then(function (r) {
-        return r.json();
-      })
-      .then(function (data) {
-        var entries = data.entries || [];
-        var compose = [];
-        var chat = [];
-        var mcp = [];
-        entries.forEach(function (e) {
-          var name = e.toolName || "";
-          if (name.indexOf("compose:") === 0) compose.push(e);
-          else if (name.indexOf("chat:") === 0) chat.push(e);
-          else mcp.push(e);
+    function bindAll(data, emptyMsg) {
+      [
+        { source: "mcp", id: "mcp-remote-audit" },
+        { source: "compose", id: "compose-audit" },
+        { source: "chat", id: "chat-audit" },
+      ].forEach(function (list) {
+        var entries = data.entries.filter(function (e) {
+          return e.source === list.source;
         });
         bindAuditLog(
-          "mcp-remote-audit-list",
-          "mcp-remote-audit-pager",
-          mcp,
-          "Nothing recorded yet."
+          list.id + "-list",
+          list.id + "-pager",
+          list.source,
+          entries,
+          data.totals[list.source],
+          emptyMsg
         );
-        bindAuditLog(
-          "compose-audit-list",
-          "compose-audit-pager",
-          compose,
-          "Nothing recorded yet."
-        );
-        bindAuditLog(
-          "chat-audit-list",
-          "chat-audit-pager",
-          chat,
-          "Nothing recorded yet."
-        );
+      });
+    }
+    fetchAuditLog("")
+      .then(function (data) {
+        bindAll(data, "Nothing recorded yet.");
       })
       .catch(function () {
-        bindAuditLog(
-          "mcp-remote-audit-list",
-          "mcp-remote-audit-pager",
-          [],
-          "Failed to load."
-        );
-        bindAuditLog(
-          "compose-audit-list",
-          "compose-audit-pager",
-          [],
-          "Failed to load."
-        );
-        bindAuditLog(
-          "chat-audit-list",
-          "chat-audit-pager",
-          [],
-          "Failed to load."
-        );
+        bindAll({ entries: [], totals: {} }, "Failed to load.");
       });
   }
 

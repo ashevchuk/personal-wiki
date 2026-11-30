@@ -2,6 +2,7 @@
 
 #include "index/Database.h"
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -15,6 +16,7 @@ struct McpAuditEntry {
   bool success;
   std::string detail;      // error message on failure; a short summary on success
   std::string tokenLabel;  // which remote-MCP token made the call; "" if not applicable
+  std::string source;      // "compose", "chat" or "mcp"; see McpAuditLog::kMaxRows
 };
 
 // Records every call to an MCP write tool (create_document/
@@ -34,18 +36,10 @@ class McpAuditLog {
  public:
   explicit McpAuditLog(Database& db) : db_(db) {}
 
-  // Found live: GET /api/admin/mcp-audit-log only ever shows the 200
-  // most recent rows TOTAL, shared across every category (remote MCP,
-  // admin re-embeds, Draft/Chat) before the Web UI splits that one
-  // batch by tool_name prefix -- a session with real Chat/Draft use
-  // (several tool calls per message) ages older remote-MCP/admin
-  // entries out of that shared window within days, while this table
-  // kept every row ever written, forever, with no retention at all.
-  // 2000 is ten times that display window -- generous headroom for a
-  // personal, single-admin wiki's actual traffic, while still bounding
-  // the table instead of letting it grow for the life of the install.
-  // record() prunes down to this on every call (same prune-on-write
-  // shape as SessionStore::create()'s own pruneExpired()).
+  // Rows kept per source: "compose" (Draft), "chat" and "mcp" (everything
+  // else: MCP, remote agent, admin actions). Per source, not in
+  // total, so a burst of calls from one can't delete another's history.
+  // record() prunes its own source down to this on every call.
   static constexpr int64_t kMaxRows = 2000;
 
   // `tokenLabel` identifies which remote-MCP token authorized the call
@@ -56,8 +50,16 @@ class McpAuditLog {
   void record(const std::string& toolName, const std::string& path, bool success,
               const std::string& detail, const std::string& tokenLabel = "");
 
-  // Newest first.
-  std::vector<McpAuditEntry> listRecent(int limit) const;
+  // Up to `limitPerSource` newest rows of each source (see kMaxRows),
+  // merged newest first.
+  std::vector<McpAuditEntry> listRecent(int limitPerSource) const;
+
+  // Up to `limit` rows of `source` older than row `beforeId`, newest first.
+  std::vector<McpAuditEntry> listBefore(const std::string& source, int64_t beforeId,
+                                        int limit) const;
+
+  // Stored rows per source; a source with none is absent.
+  std::map<std::string, int64_t> countBySource() const;
 
  private:
   Database& db_;
