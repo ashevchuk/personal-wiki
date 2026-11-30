@@ -1029,6 +1029,13 @@ a.btn:focus {
   font-size: 0.8rem;
   padding: 0.15rem 0.55rem;
 }
+/* Colors repeated so button:hover doesn't highlight a disabled button. */
+.audit-pager button:disabled {
+  background-color: var(--panel-bg-2);
+  color: var(--fg);
+  opacity: 0.4;
+  cursor: default;
+}
 .search-pager {
   display: flex;
   gap: 0.5rem;

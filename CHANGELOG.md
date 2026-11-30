@@ -27,6 +27,9 @@ binaries — check a running/built copy with `wiki-server --version` or
 - Account page: frequent MCP activity no longer hides the Draft and Chat
   activity lists or deletes their entries. The limits on listed and stored
   entries now apply to Draft, Chat and everything else separately.
+- Calendar event dialog: the "All day" checkbox and the repeat end options
+  follow the theme colors.
+- Account page: disabled Newer and Older buttons look disabled.
 - Activity log details, agent chat titles and trash previews no longer end
   in a broken character when the cut falls inside a non-ASCII one.
 

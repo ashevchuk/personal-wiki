@@ -1147,6 +1147,10 @@ body.chat-sidebar-resizing * {
   font-size: 0.85rem;
   white-space: nowrap;
 }
+.dtp-all-day-label input[type="checkbox"],
+.dtp-end-option input[type="radio"] {
+  accent-color: var(--link);
+}
 .dtp-time-fields {
   display: flex;
   align-items: center;
