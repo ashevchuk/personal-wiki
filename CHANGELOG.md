@@ -17,6 +17,9 @@ binaries — check a running/built copy with `wiki-server --version` or
   one copied as root) is indexed as soon as its permissions or owner, or
   those of a folder above it, make it readable. Until then it was ignored
   until its next change (a folder: until a restart).
+- Log lines below the error level appear at once. When the output wasn't a
+  terminal (with systemd, for example), they could be delayed until much
+  later.
 - The log names folders that can't be watched, including when the inotify
   watch limit is reached, and documents that can't be read.
 

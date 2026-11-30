@@ -692,6 +692,10 @@ static int runWikiServer(int argc, char** argv) {
 }
 
 int main(int argc, char** argv) {
+  // Without a terminal, stdout is block-buffered, and the logger flushes it
+  // only on errors: warnings wouldn't reach the journal until much later.
+  std::setvbuf(stdout, nullptr, _IOLBF, BUFSIZ);
+
   // Startup opens the config, database and vault before any other error
   // reporting exists; an exception there would otherwise abort the process.
   try {

@@ -3067,6 +3067,20 @@ def run_checks(sandbox, vault, server_bin):
     check("VaultWatcher swept the externally-deleted file from the index",
           "external/dropped.md" not in paths, f"paths={paths}")
 
+    if os.geteuid() != 0:  # root ignores file permissions
+        closed_dir = os.path.join(vault, "closed")
+        os.mkdir(closed_dir, 0)
+        warning = "can't watch folder closed: Permission denied"
+        logged = False
+        for _ in range(30):
+            with open(os.path.join(sandbox, "server.log")) as f:
+                logged = warning in f.read()
+            if logged:
+                break
+            time.sleep(0.1)
+        os.rmdir(closed_dir)
+        check("a folder that can't be watched is logged while the server runs", logged)
+
     # --- 10. Change admin password ----------------------------------------
     # Deliberately runs BEFORE the rate-limiter check below: RateLimiter is
     # keyed by IP, not by session/cookie (see RateLimiter.h), so the
