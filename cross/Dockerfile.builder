@@ -11,6 +11,11 @@
 # `--output` target, so this stays usable with plain `docker build` too,
 # independent of the buildx/QEMU requirement the container-arm variant
 # (the main Dockerfile, built with --platform) actually needs.
+
+# Empty unless the build passes --build-context vcpkg-archives=DIR, which
+# replaces this stage with a directory of vcpkg binary packages to reuse.
+FROM scratch AS vcpkg-archives
+
 FROM debian:bookworm-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -60,14 +65,16 @@ RUN git clone https://github.com/microsoft/vcpkg.git vcpkg \
     && cd .. \
     && ./vcpkg/bootstrap-vcpkg.sh -disableMetrics
 
+ENV VCPKG_DEFAULT_BINARY_CACHE=/vcpkg-archives
+RUN mkdir -p /vcpkg-archives
+COPY --from=vcpkg-archives / /vcpkg-archives/
+
 # Native x64-linux drogon_ctl, built first: classic-mode cross builds
 # reuse this host tool instead of cross-building the `ctl` code-generator
 # (drogon[ctl] isn't supported cross — see docs/sbc-deployment.md's Path B).
 RUN ./vcpkg/vcpkg install --triplet x64-linux
 
-COPY CMakeLists.txt ./
-COPY src ./src
-COPY tests ./tests
+# Before the sources, so a source change doesn't rebuild the dependencies.
 COPY cross ./cross
 
 RUN cd vcpkg && ./vcpkg install --classic --triplet "${WIKI_CROSS_TRIPLET}" \
@@ -78,6 +85,10 @@ RUN cd vcpkg && ./vcpkg install --classic --triplet "${WIKI_CROSS_TRIPLET}" \
 
 ENV PKG_CONFIG_LIBDIR=/src/vcpkg_installed_arm/${WIKI_CROSS_TRIPLET}/lib/pkgconfig:/src/vcpkg_installed_arm/${WIKI_CROSS_TRIPLET}/share/pkgconfig
 ENV PKG_CONFIG_SYSROOT_DIR=""
+
+COPY CMakeLists.txt ./
+COPY src ./src
+COPY tests ./tests
 
 RUN cmake -S . -B build-arm -G Ninja \
       -DCMAKE_TOOLCHAIN_FILE="cross/${WIKI_CROSS_TRIPLET}/toolchain.cmake" \

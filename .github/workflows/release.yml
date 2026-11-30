@@ -18,6 +18,8 @@ name: Release
 # With it, the same files are published, and the v<version> tag (version
 # from CMakeLists.txt) is created only after every build has passed:
 #   gh workflow run Release --ref main -f publish=true
+# Running on main also lets releases share the dependency cache: a cache
+# saved by a tag's run can't be read by any other tag.
 
 "on":
   workflow_dispatch:
@@ -92,6 +94,18 @@ jobs:
       - name: Install qemu-user
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qemu-user
 
+      # A saved cache never changes, so its key ends with a hash of the
+      # package names, which vcpkg derives from everything that affects a
+      # build (compiler included). Restore takes the newest match.
+      - name: Restore vcpkg packages
+        id: vcpkg-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: .cache/vcpkg-archives
+          key: release-vcpkg-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json', 'cross/**') }}-
+          restore-keys: |
+            release-vcpkg-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json', 'cross/**') }}-
+
       # No --local-embeddings/--cloud-embeddings here -- CMakeLists.txt's
       # WIKI_ENABLE_LOCAL_EMBEDDINGS/WIKI_ENABLE_CLOUD_EMBEDDINGS default
       # to ON (see that file's own comment on why: a release binary that
@@ -101,6 +115,24 @@ jobs:
       # project produces.
       - name: Build (cross-container)
         run: tools/wiki-ops.sh build cross-container --triplet=${{ matrix.triplet }}
+        env:
+          WIKI_VCPKG_ARCHIVES: ${{ github.workspace }}/.cache/vcpkg-archives
+
+      - name: Compute the vcpkg cache key
+        id: vcpkg-key
+        env:
+          PREFIX: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}
+        run: |
+          packages=$(cd .cache/vcpkg-archives && find . -name '*.zip' | sort)
+          [ -n "$packages" ] || { echo "::error::the build saved no vcpkg packages"; exit 1; }
+          echo "key=$PREFIX$(sha256sum <<< "$packages" | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - name: Save vcpkg packages
+        if: steps.vcpkg-key.outputs.key != steps.vcpkg-cache.outputs.cache-matched-key
+        uses: actions/cache/save@v6
+        with:
+          path: .cache/vcpkg-archives
+          key: ${{ steps.vcpkg-key.outputs.key }}
 
       - name: Verify (qemu for ARM targets, native for x64-musl)
         run: |

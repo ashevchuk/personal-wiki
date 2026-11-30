@@ -404,6 +404,10 @@ cmd_build_cross_container() {
     log "WIKI_ENABLE_LOCAL_EMBEDDINGS under this zig toolchain is UNVERIFIED — see docs/wiki-ops.md"
   fi
   local extra_args build_args=(--build-arg "WIKI_CROSS_TRIPLET=$triplet")
+  if [ -n "${WIKI_VCPKG_ARCHIVES:-}" ]; then
+    run mkdir -p "$WIKI_VCPKG_ARCHIVES"
+    build_args+=(--build-context "vcpkg-archives=$WIKI_VCPKG_ARCHIVES")
+  fi
   extra_args=$(embeddings_cmake_args "$local_embeddings" "$cloud_embeddings")
   if [ -n "$extra_args" ]; then
     run docker build -f cross/Dockerfile.builder "${build_args[@]}" --build-arg "WIKI_CMAKE_EXTRA_ARGS=$extra_args" -t wiki-cross-builder .
@@ -420,6 +424,9 @@ cmd_build_cross_container() {
   docker cp "$cid:/out/wiki-server" "$out_dir/wiki-server"
   docker cp "$cid:/out/wiki-mcp" "$out_dir/wiki-mcp"
   docker cp "$cid:/out/unit_tests" "$out_dir/tests/unit_tests"
+  if [ -n "${WIKI_VCPKG_ARCHIVES:-}" ]; then
+    docker cp "$cid:/vcpkg-archives/." "$WIKI_VCPKG_ARCHIVES/"
+  fi
   docker rm "$cid" >/dev/null
   log "cross-container build artifacts in $out_dir/ (same shape as build-arm/ — verify with 'verify cross-container')"
 }

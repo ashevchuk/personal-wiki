@@ -85,6 +85,8 @@ they are switched by `[llm]` in `config.toml` (see [`llm.md`](llm.md)).
   `arm-musl`); `--cross-dir` overrides the directory. Output:
   `build-arm/` for `arm-musl`, `build-<triplet>/` otherwise.
 - **`cross-container`**: the same build inside `cross/Dockerfile.builder`.
+  With `WIKI_VCPKG_ARCHIVES=DIR`, reuses the vcpkg packages in `DIR` and
+  saves newly built ones there.
   Output: `build-arm-container/` or `build-<triplet>-container/`.
   `--cross-dir` has no effect.
 - **`container`**: `docker compose build` for the host architecture.
