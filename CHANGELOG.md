@@ -8,6 +8,8 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-11-30
+
 ### Changed
 
 - Calendar: the Month and Week views fill the window, and the Day view
