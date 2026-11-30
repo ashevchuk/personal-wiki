@@ -12,6 +12,10 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 - Account page: the activity lists page back through every stored entry,
   not only the newest 200.
+- `--version`, the startup log and MCP `serverInfo.version` include the
+  commit, and `-dirty` for uncommitted changes to tracked files, in a build
+  from a git checkout that isn't exactly the release tag
+  (`0.20.0+501f14d-dirty`). Container builds still show the plain version.
 
 ### Fixed
 

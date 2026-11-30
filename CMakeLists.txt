@@ -134,7 +134,17 @@ add_library(wikicore STATIC
   src/llm/ChatStreamParser.cpp
 )
 target_include_directories(wikicore PUBLIC src)
-target_compile_definitions(wikicore PRIVATE WIKI_VERSION="${PROJECT_VERSION}")
+set(WIKI_VERSION_HEADER "${CMAKE_CURRENT_BINARY_DIR}/generated/WikiVersion.h")
+add_custom_target(wiki_version
+  COMMAND ${CMAKE_COMMAND}
+    -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
+    -DVERSION=${PROJECT_VERSION}
+    -DOUTPUT=${WIKI_VERSION_HEADER}
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/src/core/WikiVersion.cmake
+  BYPRODUCTS ${WIKI_VERSION_HEADER}
+  VERBATIM)
+add_dependencies(wikicore wiki_version)
+target_include_directories(wikicore PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(wikicore PUBLIC
   SQLite3::SQLite3
   nlohmann_json::nlohmann_json

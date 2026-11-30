@@ -7,9 +7,7 @@
 
 #include "core/wikicore.h"
 
-#ifndef WIKI_VERSION
-#define WIKI_VERSION "0.0.0-dev"
-#endif
+#include "WikiVersion.h"
 
 namespace wikicore {
 
