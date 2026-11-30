@@ -98,30 +98,40 @@ window.WikiDropdown = (function () {
       popup.style.top = rect.bottom + 4 + "px";
       popup.style.left = rect.left + "px";
       popup.hidden = false;
+      scrollToSelected();
       trigger.setAttribute("aria-expanded", "true");
+      // Capture phase: the popups these dropdowns sit in stop click
+      // propagation, so a bubbling listener would miss clicks there.
+      // Only while open: a listener on document keeps this instance's
+      // elements alive after the page has discarded them.
+      document.addEventListener("click", closeOnOutsideClick, true);
+    }
+    // scrollTop, not scrollIntoView(), which would also scroll the
+    // dialog or page around the popup.
+    function scrollToSelected() {
+      var selected = popup.querySelector(".wiki-dd-option-selected");
+      if (!selected) return;
+      popup.scrollTop = selected.offsetTop - (popup.clientHeight - selected.offsetHeight) / 2;
+    }
+    function closeOnOutsideClick(ev) {
+      if (!wrap.contains(ev.target)) close();
     }
     function close() {
+      document.removeEventListener("click", closeOnOutsideClick, true);
       popup.hidden = true;
       trigger.setAttribute("aria-expanded", "false");
     }
 
     trigger.textContent = labelFor(value);
-    trigger.addEventListener("click", function (ev) {
-      ev.stopPropagation();
+    // No stopPropagation: the click has to reach the date-time picker's
+    // form, which closes an open Until popup.
+    trigger.addEventListener("click", function () {
       if (popup.hidden) open();
       else close();
     });
     popup.addEventListener("click", function (ev) {
       ev.stopPropagation();
     });
-    // Close on any click elsewhere in the document -- the standard
-    // "click outside to dismiss" a floating picker needs. One
-    // document-level listener per dropdown instance is fine at this
-    // app's scale (a handful of dropdowns ever open on one page at
-    // once); it's removed along with everything else when the
-    // instance's own elements are GC'd (no page here ever creates and
-    // discards thousands of these).
-    document.addEventListener("click", close);
 
     var wrap = el("span", { class: "wiki-dd" }, [trigger, popup]);
 

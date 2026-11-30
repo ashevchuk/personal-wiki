@@ -33,8 +33,11 @@ binaries — check a running/built copy with `wiki-server --version` or
   showing an earlier request's events or error.
 - Calendar: opening a day by its number keeps keyboard focus on the date
   in the toolbar.
-- The calendar's date popup no longer leaves click listeners behind each
-  time it is recreated.
+- Dropdowns and the calendar's date popup no longer leave click listeners
+  behind each time they are recreated.
+- Date pickers and the calendar: opening a dropdown closes any other open
+  one and the "Until" popup it isn't part of, and its list opens scrolled
+  to the selected value.
 - Editor: the buttons below the editor have the same size and alignment.
 
 ## [0.19.0] - 2026-11-29
