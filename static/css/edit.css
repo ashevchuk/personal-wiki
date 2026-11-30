@@ -74,9 +74,8 @@
    actually sees first; raw-markdown-mode's own internal syntax-marker
    colors (`.toastui-editor-md-delimiter` etc.) are left alone, matching
    this file's own earlier note that those were already checked live and
-   found legible as-is. Also left alone: inline `code`'s pink/brown
-   accent — Toast UI's own secondary accent for telling inline code
-   apart from block code, not this app's branding. */
+   found legible as-is. Inline `code` keeps Toast UI's pink/brown accent
+   except in the green theme (see the end of this section). */
 .toastui-editor-dark.toastui-editor-dark.toastui-editor-defaultUI {
   border-color: var(--border);
   color: var(--fg);
@@ -269,6 +268,24 @@
    TEXT color like `.toastui-editor-md-delimiter`. */
 .toastui-editor-dark.toastui-editor-dark .toastui-editor-md-code-block-line-background {
   background-color: var(--panel-bg);
+}
+
+/* Green theme only: Toast UI's pink inline code and blue active icons
+   clash with a single-hue palette. */
+[data-theme="green"] .toastui-editor-dark .toastui-editor-contents :not(pre) > code,
+[data-theme="green"] .toastui-editor-dark .toastui-editor-md-code {
+  background-color: var(--select-bg);
+}
+[data-theme="green"] .toastui-editor-dark .toastui-editor-contents :not(pre) > code,
+[data-theme="green"] .toastui-editor-dark .toastui-editor-md-code.toastui-editor-md-marked-text {
+  color: var(--fg-bright);
+}
+/* The icons are a PNG sprite with no green row: keep the white row
+   (-49px) and mark the active button itself. */
+[data-theme="green"] .toastui-editor-dark.toastui-editor-dark .toastui-editor-toolbar-icons:not(:disabled).active {
+  background-color: var(--select-bg);
+  background-position-y: -49px;
+  border-color: var(--link);
 }
 
 /* flex-end, not center -- a text+input label (".field-row label", column
@@ -534,8 +551,16 @@
 #editor {
   margin-bottom: 1rem;
 }
-#f-save {
-  padding: 0.5rem 1.2rem;
+/* View is an <a>, the rest are <button>s: without shared metrics each
+   keeps its own default font size and line height. */
+#edit-actions-row {
+  align-items: center;
+}
+#edit-actions-row > button,
+#edit-actions-row > .btn {
+  padding: 0.5rem 0.8rem;
+  font-size: 0.85rem;
+  line-height: 1.2;
 }
 #f-status {
   font-size: 0.9rem;
