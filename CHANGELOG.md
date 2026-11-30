@@ -13,6 +13,9 @@ binaries — check a running/built copy with `wiki-server --version` or
 - Document page: a link to a document that doesn't exist has the error
   color, a dashed underline and a tooltip. Visitors who aren't logged in
   see links to private documents the same way.
+- The repository's `demo/` folder has working samples of every block, links,
+  queries, events and tasks. `docs/demo.md` explains how to write them and
+  how to copy the folder into a vault.
 
 ### Fixed
 

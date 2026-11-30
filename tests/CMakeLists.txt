@@ -199,6 +199,16 @@ if(TARGET wiki-server)
   # --platform) emulate python3/openssl too: ~45s for this test on armv7.
   set_tests_properties(tls_e2e PROPERTIES TIMEOUT 300)
 
+  # The Dockerfile runs ctest without demo/ and docs/.
+  if(EXISTS "${CMAKE_SOURCE_DIR}/demo" AND EXISTS "${CMAKE_SOURCE_DIR}/docs")
+    add_test(
+      NAME demo_documents
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/integration/demo_documents.py
+        $<TARGET_FILE:wiki-server>
+    )
+    set_tests_properties(demo_documents PROPERTIES TIMEOUT 60)
+  endif()
+
   # Stress tests: concurrency races and resource-exhaustion behavior, NOT
   # logical correctness (that's security_e2e.py above) — see
   # tests/integration/_stress_common.py's module docstring. Slower and

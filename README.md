@@ -58,6 +58,7 @@ browser:
   API. [`docs/llm.md`](docs/llm.md)
 - Rendered blocks: ` ```mermaid `, ` ```circuit `, ` ```latex `/` ```math `
   (KaTeX), syntax highlighting (Prism), `![youtube](url)` embeds.
+  [`docs/demo.md`](docs/demo.md)
 - Heading zoom (experimental): "Zoom" next to an h2–h6 hides everything
   outside that section; `#zoom=<slug>` links open zoomed.
 - ` ```query ` blocks: live tables of documents filtered by tag, type or
@@ -167,6 +168,7 @@ For network access, enable Remote MCP on the Account page. Details:
 
 | | |
 |---|---|
+| [Demo documents](docs/demo.md) | Working samples of every block, links, queries, events and tasks, and how to write them |
 | [Behavior and limits](docs/behavior.md) | Soft delete, visibility, attachments, what MCP can touch |
 | [Deployment](docs/sbc-deployment.md) | Release binaries, native and cross builds, systemd, TLS, reverse proxy, backup |
 | [wiki-ops.sh](docs/wiki-ops.md) | Build and deploy automation |
