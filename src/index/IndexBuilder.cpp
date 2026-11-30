@@ -144,7 +144,11 @@ RescanStats IndexBuilder::fullRescan(RescanProgress* progress) {
   for (; it != end; ++it) {
     const fs::directory_entry& entry = *it;
 
-    if (entry.is_directory()) {
+    // An entry that can't be accessed is skipped. An error from ++it still
+    // ends the rescan: continuing would remove the documents it hasn't
+    // reached from the index.
+    std::error_code ec;
+    if (entry.is_directory(ec)) {
       // Skip .git/.trash/anything-dot entirely — don't even descend, so a
       // huge .git history doesn't get walked for nothing.
       if (isDotEntry(entry.path()) || entry.path().extension() == ".assets") {
@@ -152,13 +156,14 @@ RescanStats IndexBuilder::fullRescan(RescanProgress* progress) {
       }
       continue;
     }
-    if (!entry.is_regular_file() || entry.path().extension() != ".md" ||
+    if (!entry.is_regular_file(ec) || entry.path().extension() != ".md" ||
         isDotEntry(entry.path())) {
       continue;
     }
 
     const std::string relativePath =
-        fs::relative(entry.path(), root).generic_string();
+        fs::relative(entry.path(), root, ec).generic_string();
+    if (ec) continue;
     if (reindexOneFile(relativePath)) {
       seenPaths.insert(relativePath);
       ++stats.documentsIndexed;

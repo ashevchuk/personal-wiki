@@ -9,6 +9,7 @@
 #include <climits>
 #include <cstring>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -29,15 +30,25 @@ bool isDotEntry(const fs::path& p) {
 }
 
 constexpr uint32_t kWatchMask = IN_CREATE | IN_DELETE | IN_MODIFY | IN_MOVED_FROM |
-                                IN_MOVED_TO | IN_CLOSE_WRITE;
+                                IN_MOVED_TO | IN_CLOSE_WRITE | IN_ATTRIB;
+
+// EACCES if `file` exists but can't be read, else 0.
+int readPermissionError(const fs::path& file) {
+  return access(file.c_str(), R_OK) != 0 && errno == EACCES ? EACCES : 0;
+}
+
+bool isAtOrBelow(const fs::path& path, const fs::path& ancestor) {
+  return path == ancestor || path.native().starts_with(ancestor.native() + "/");
+}
 
 }  // namespace
 
 VaultWatcher::VaultWatcher(fs::path vaultRoot, ChangeCallback onChange,
-                            OverflowCallback onOverflow)
+                            OverflowCallback onOverflow, WarningCallback onWarning)
     : root_(fs::canonical(std::move(vaultRoot))),
       onChange_(std::move(onChange)),
-      onOverflow_(std::move(onOverflow)) {}
+      onOverflow_(std::move(onOverflow)),
+      onWarning_(std::move(onWarning)) {}
 
 VaultWatcher::~VaultWatcher() { stop(); }
 
@@ -79,6 +90,7 @@ void VaultWatcher::stop() {
   if (wakeupFd_ >= 0) { close(wakeupFd_); wakeupFd_ = -1; }
   watchDirByDescriptor_.clear();
   pending_.clear();
+  inaccessible_.clear();
 }
 
 void VaultWatcher::addWatchRecursive(const fs::path& dir, bool reportExisting) {
@@ -87,25 +99,80 @@ void VaultWatcher::addWatchRecursive(const fs::path& dir, bool reportExisting) {
     // A directory can legitimately vanish between being listed by the
     // caller and us getting here (race with an external delete) --
     // that's not a program error, just skip it.
+    const int error = errno;
+    if (error == ENOENT || error == ENOTDIR || error == ELOOP) {
+      inaccessible_.erase(dir);
+    } else {
+      noteInaccessible(dir, /*isDirectory=*/true, error);
+    }
     return;
   }
   watchDirByDescriptor_[wd] = dir;
 
   std::error_code ec;
-  for (const auto& entry : fs::directory_iterator(dir, ec)) {
-    if (ec) break;
-    if (isDotEntry(entry.path())) continue;
+  fs::directory_iterator it(dir, ec);
+  if (ec) {
+    noteInaccessible(dir, /*isDirectory=*/true, ec.value());
+    return;
+  }
+  inaccessible_.erase(dir);
+  // Only the overloads that don't throw: an exception here would end the
+  // process. A link whose target can't be accessed is enough to cause one.
+  for (; !ec && it != fs::directory_iterator(); it.increment(ec)) {
+    const fs::path path = it->path();
+    if (isDotEntry(path)) continue;
 
-    if (entry.is_directory()) {
-      addWatchRecursive(entry.path(), reportExisting);
-    } else if (reportExisting && entry.path().extension() == ".md") {
-      markPending(fs::relative(entry.path(), root_).generic_string());
+    std::error_code typeError;
+    if (it->is_directory(typeError)) {
+      addWatchRecursive(path, reportExisting);
+    } else if (path.extension() == ".md") {
+      if (reportExisting) {
+        markPending(path);
+      } else if (const int error = readPermissionError(path)) {
+        noteInaccessible(path, /*isDirectory=*/false, error);
+      }
     }
   }
 }
 
-void VaultWatcher::markPending(const std::string& relativePath) {
-  pending_[relativePath] = std::chrono::steady_clock::now();
+void VaultWatcher::noteInaccessible(const fs::path& path, bool isDirectory, int error) {
+  if (!inaccessible_.emplace(path, isDirectory).second || !onWarning_) return;
+  std::string message = std::string(isDirectory ? "can't watch folder " : "can't read ") +
+                        path.lexically_relative(root_).generic_string() + ": " +
+                        std::strerror(error);
+  if (error == ENOSPC) {
+    message += " (the inotify watch limit, fs.inotify.max_user_watches, is reached): raise it "
+               "and restart, or changes there are only found by a restart or a reindex";
+  } else {
+    message += " — retrying when its permissions or owner change";
+  }
+  onWarning_(message);
+}
+
+void VaultWatcher::retryInaccessible(const fs::path& changed) {
+  // A copy: the retries below change inaccessible_.
+  std::vector<std::pair<fs::path, bool>> retries;
+  for (const auto& entry : inaccessible_) {
+    if (isAtOrBelow(entry.first, changed)) retries.push_back(entry);
+  }
+  for (const auto& [path, isDirectory] : retries) {
+    if (isDirectory) {
+      addWatchRecursive(path, /*reportExisting=*/true);
+    } else {
+      markPending(path);
+    }
+  }
+}
+
+void VaultWatcher::markPending(const fs::path& file) {
+  // The throwing fs::relative() would end the process here.
+  std::error_code ec;
+  const fs::path relative = fs::relative(file, root_, ec);
+  if (ec) {
+    noteInaccessible(file, /*isDirectory=*/false, ec.value());
+    return;
+  }
+  pending_[relative.generic_string()] = std::chrono::steady_clock::now();
 }
 
 void VaultWatcher::run() {
@@ -151,6 +218,11 @@ void VaultWatcher::run() {
           if (dirIt == watchDirByDescriptor_.end()) continue;  // stale/removed watch
           const fs::path entryPath = dirIt->second / ev->name;
 
+          if (ev->mask & IN_ATTRIB) {
+            retryInaccessible(entryPath);
+            continue;
+          }
+
           if (ev->mask & IN_ISDIR) {
             if (ev->mask & (IN_CREATE | IN_MOVED_TO)) {
               if (!isDotEntry(entryPath)) addWatchRecursive(entryPath, /*reportExisting=*/true);
@@ -163,7 +235,7 @@ void VaultWatcher::run() {
           }
 
           if (entryPath.extension() == ".md" && !isDotEntry(entryPath)) {
-            markPending(fs::relative(entryPath, root_).generic_string());
+            markPending(entryPath);
           }
         }
       }
@@ -172,7 +244,17 @@ void VaultWatcher::run() {
     const auto now = std::chrono::steady_clock::now();
     for (auto it = pending_.begin(); it != pending_.end();) {
       if (now - it->second >= kDebounce) {
+        // Checked on both sides of the callback: permissions can change
+        // between its read and a single check.
+        const fs::path file = root_ / it->first;
+        int error = readPermissionError(file);
         onChange_(it->first);
+        if (error == 0) error = readPermissionError(file);
+        if (error != 0) {
+          noteInaccessible(file, /*isDirectory=*/false, error);
+        } else {
+          inaccessible_.erase(file);
+        }
         it = pending_.erase(it);
       } else {
         ++it;

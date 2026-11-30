@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <functional>
 #include <future>
+#include <map>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -25,6 +26,10 @@ namespace wikicore::index {
 // folder copied/moved in at once). `.git`/`.trash`/any dotdir is skipped,
 // matching IndexBuilder's rescan.
 //
+// A folder that can't be watched or a document that can't be read is
+// remembered and tried again when its permissions or owner change, or
+// those of a folder above it. Permission changes are otherwise ignored.
+//
 // Events are debounced per relative path (~300ms, coalescing rapid
 // event bursts — an atomic rename-based save generates more than one
 // inotify event for the same logical change) and delivered as a single
@@ -40,8 +45,12 @@ class VaultWatcher {
   // nothing about what changed, rescan everything."
   using OverflowCallback = std::function<void()>;
 
+  // Called once for each folder or document that can't be accessed, until
+  // it becomes accessible again.
+  using WarningCallback = std::function<void(const std::string& message)>;
+
   VaultWatcher(std::filesystem::path vaultRoot, ChangeCallback onChange,
-               OverflowCallback onOverflow);
+               OverflowCallback onOverflow, WarningCallback onWarning = nullptr);
   ~VaultWatcher();
 
   VaultWatcher(const VaultWatcher&) = delete;
@@ -69,15 +78,24 @@ class VaultWatcher {
   // only needs to establish watches; the caller's own startup rescan
   // already covers pre-existing content).
   void addWatchRecursive(const std::filesystem::path& dir, bool reportExisting);
-  void markPending(const std::string& relativePath);
+  // Queues the callback for `file`. Links are resolved, so a document is
+  // always reported by its real path.
+  void markPending(const std::filesystem::path& file);
+  // Remembers `path` for retryInaccessible() and warns the first time.
+  void noteInaccessible(const std::filesystem::path& path, bool isDirectory, int error);
+  // Tries again everything remembered at or below `changed`.
+  void retryInaccessible(const std::filesystem::path& changed);
 
   std::filesystem::path root_;
   ChangeCallback onChange_;
   OverflowCallback onOverflow_;
+  WarningCallback onWarning_;
 
   int inotifyFd_ = -1;
   int wakeupFd_ = -1;  // eventfd; writing to it interrupts poll() for stop()
   std::unordered_map<int, std::filesystem::path> watchDirByDescriptor_;
+  // Value: whether the path is a directory. Watcher thread only.
+  std::map<std::filesystem::path, bool> inaccessible_;
 
   std::thread thread_;
   std::atomic<bool> running_{false};

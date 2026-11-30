@@ -8,6 +8,18 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+### Fixed
+
+- A change in a vault folder that had become inaccessible, or a link whose
+  target can't be accessed, no longer stops the server. A startup or manual
+  rescan skips what it can't access instead of failing.
+- A new vault folder or document that can't be read at first (for example,
+  one copied as root) is indexed as soon as its permissions or owner, or
+  those of a folder above it, make it readable. Until then it was ignored
+  until its next change (a folder: until a restart).
+- The log names folders that can't be watched, including when the inotify
+  watch limit is reached, and documents that can't be read.
+
 ## [0.22.0] - 2026-11-30
 
 ### Changed

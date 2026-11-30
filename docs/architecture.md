@@ -163,6 +163,10 @@ flowchart LR
 The startup rescan is what correctness relies on. `VaultWatcher` is
 best-effort: it normally picks up an external change within about a second,
 and anything it misses is reconciled by the next rescan.
+A folder it can't watch or a document it can't read is logged and tried
+again when its permissions or owner change, or those of a folder above it.
+At the inotify watch limit (`fs.inotify.max_user_watches`), raise the limit
+and restart.
 
 ### What lives in `index.db`
 

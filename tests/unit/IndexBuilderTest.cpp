@@ -8,6 +8,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <sys/stat.h>
+#include <unistd.h>
+
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -362,4 +365,39 @@ TEST_CASE("IndexBuilder::fullRescan stores a task's done value in done_at", "[In
   };
   REQUIRE(doneAt("t.md") == "2026-12-04");
   REQUIRE(doneAt("n.md").empty());
+}
+
+TEST_CASE("IndexBuilder::fullRescan skips what it can't access and indexes the rest",
+          "[IndexBuilder]") {
+  if (::geteuid() == 0) SKIP("root ignores file permissions");
+  TempEnv env;
+  const std::string body = "---\nvisibility: public\n---\nbody";
+  env.writeFile("a.md", body);
+  env.writeFile("z/z.md", body);
+  // Can be listed, but nothing in it can be opened.
+  env.writeFile("listed/doc.md", body);
+  env.writeFile("listed/sub/nested.md", body);
+  env.writeFile("unreadable/doc.md", body);
+  const fs::path outside = env.dbPath().parent_path() / "outside";
+  fs::create_directories(outside / "target");
+  fs::create_directory_symlink(outside / "target", env.vaultRoot() / "link");
+  const std::vector<std::pair<fs::path, mode_t>> modes = {
+      {outside, 0}, {env.vaultRoot() / "listed", 0600}, {env.vaultRoot() / "unreadable", 0}};
+  struct Restore {
+    const std::vector<std::pair<fs::path, mode_t>>& modes;
+    ~Restore() {
+      for (const auto& m : modes) ::chmod(m.first.c_str(), 0700);
+    }
+  } restore{modes};
+  for (const auto& [path, mode] : modes) REQUIRE(::chmod(path.c_str(), mode) == 0);
+
+  index::Database db(env.dbPath());
+  db.migrate();
+  index::IndexUpdater updater(db);
+  vault::VaultRepository vault(env.vaultRoot());
+  index::IndexBuilder builder(vault, updater);
+  REQUIRE(builder.fullRescan().documentsIndexed == 2);
+
+  for (const auto& m : modes) REQUIRE(::chmod(m.first.c_str(), 0700) == 0);
+  REQUIRE(builder.fullRescan().documentsIndexed == 5);
 }

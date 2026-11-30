@@ -415,7 +415,8 @@ static int runWikiServer(int argc, char** argv) {
           LOG_ERROR << "full rescan after inotify overflow failed: " << e.what()
                     << " — run a reindex to bring the index up to date";
         }
-      });
+      },
+      [](const std::string& message) { LOG_WARN << "vault watcher: " << message; });
   vaultWatcher.start();
 
   // Mirrors vaultWatcher just above: a stack-local object, started
