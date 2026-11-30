@@ -8,6 +8,8 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-11-30
+
 ### Changed
 
 - Account page: the activity lists page back through every stored entry,
@@ -20,7 +22,8 @@ binaries — check a running/built copy with `wiki-server --version` or
   from a git checkout that isn't exactly the release tag
   (`0.20.0+501f14d-dirty`). Container builds still show the plain version.
 - `wiki-ops.sh deploy` and `update` keep only the newest five
-  `bin.bak-*`/`static.bak-*` pairs on the target.
+  `bin.bak-*`/`static.bak-*` pairs on the target. Older pairs are
+  permanently deleted without asking; rename a copy to keep it.
 
 ### Fixed
 
