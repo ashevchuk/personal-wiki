@@ -52,7 +52,7 @@ window.WikiQueryBlock = (function () {
       label = Math.floor(diffMs / YEAR_MS) + "y ago";
     }
     return (
-      '<span title="' + escapeHtml(iso) + '">' + escapeHtml(label) + "</span>"
+      '<span title="' + escapeHtml(WikiCommon.formatTimestamp(iso)) + '">' + escapeHtml(label) + "</span>"
     );
   }
 

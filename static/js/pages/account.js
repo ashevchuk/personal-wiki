@@ -12,6 +12,7 @@ window.WikiPages = window.WikiPages || {};
   var basePath = WikiCommon.basePath;
   var errorFromResponse = WikiCommon.errorFromResponse;
   var getCookie = WikiCommon.getCookie;
+  var formatTimestamp = WikiCommon.formatTimestamp;
 
   // Remote MCP settings — see AdminRoutes.h for the exact route shapes
   // and docs/mcp.md for what this feature actually does. Every control
@@ -166,7 +167,7 @@ window.WikiPages = window.WikiPages || {};
       docTd.appendChild(pathDiv);
 
       var deletedTd = document.createElement("td");
-      deletedTd.textContent = formatAuditAt(item.deletedAt);
+      deletedTd.textContent = formatTimestamp(item.deletedAt);
 
       var actionsTd = document.createElement("td");
       var restoreBtn = document.createElement("button");
@@ -386,12 +387,6 @@ window.WikiPages = window.WikiPages || {};
     );
   }
 
-  function formatAuditAt(at) {
-    var m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(at || "");
-    if (!m) return at || "";
-    return m[1] + " " + m[2] + " UTC";
-  }
-
   function bindAuditLog(listId, pagerId, source, entries, total, emptyMsg) {
     var list = document.getElementById(listId);
     var pager = document.getElementById(pagerId);
@@ -421,7 +416,7 @@ window.WikiPages = window.WikiPages || {};
         var detail = e.detail ? ": " + e.detail : "";
         var tokenTag = e.tokenLabel ? " [" + e.tokenLabel + "]" : "";
         li.textContent =
-          formatAuditAt(e.at) + " — " + e.toolName + tokenTag + " " + path + "(" + status +
+          formatTimestamp(e.at) + " — " + e.toolName + tokenTag + " " + path + "(" + status +
           detail + ")";
         // One line per entry (see .audit-log li's CSS truncation) means a
         // long detail string gets clipped with an ellipsis -- the title
@@ -711,8 +706,8 @@ window.WikiPages = window.WikiPages || {};
         var meta = document.createElement("span");
         meta.className = "mcp-token-meta";
         meta.textContent =
-          "created " + formatAuditAt(t.createdAt) +
-          (t.lastUsedAt ? ", last used " + formatAuditAt(t.lastUsedAt) : ", never used");
+          "created " + formatTimestamp(t.createdAt) +
+          (t.lastUsedAt ? ", last used " + formatTimestamp(t.lastUsedAt) : ", never used");
         info.appendChild(meta);
         li.appendChild(info);
 

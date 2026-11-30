@@ -75,7 +75,7 @@ window.WikiPages = window.WikiPages || {};
               '<li data-snapshot-id="' +
               s.id +
               '"><span class="history-timestamp">' +
-              escapeHtml(s.snapshotAt) +
+              escapeHtml(WikiCommon.formatTimestamp(s.snapshotAt, true)) +
               '</span><span class="history-actions">' +
               '<button type="button" class="history-diff-btn" data-id="' +
               s.id +

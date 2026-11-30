@@ -50,6 +50,21 @@ window.WikiCommon = (function () {
       .replace(/"/g, "&quot;");
   }
 
+  // A UTC timestamp from the server in the browser's time zone. Not for
+  // due/done dates: they have no zone, and converting could change the day.
+  function formatTimestamp(iso, withSeconds) {
+    var d = new Date(iso || "");
+    if (isNaN(d.getTime())) return iso || "";
+    function pad(n) {
+      return String(n).padStart(2, "0");
+    }
+    return (
+      d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) +
+      " " + pad(d.getHours()) + ":" + pad(d.getMinutes()) +
+      (withSeconds ? ":" + pad(d.getSeconds()) : "")
+    );
+  }
+
   // Mirrors SearchRoutes.cpp's renderSnippet exactly, just moved
   // client-side: escape the WHOLE raw snippet first, THEN substitute the
   // FtsSearch match-marker control bytes (ASCII 0x01/0x02) for real
@@ -279,6 +294,7 @@ window.WikiCommon = (function () {
     encodeVaultPath: encodeVaultPath,
     el: el,
     escapeHtml: escapeHtml,
+    formatTimestamp: formatTimestamp,
     markSnippet: markSnippet,
     renderBreadcrumbs: renderBreadcrumbs,
     errorFromResponse: errorFromResponse,
