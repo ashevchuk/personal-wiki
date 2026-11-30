@@ -13,16 +13,65 @@ name: Release
 # exact `GLIBC_2.XX not found` fragility container-native already has
 # documented, for no benefit over the static musl build.
 
+# Started by hand, never by a tag. Without `publish` it is a rehearsal:
+#   gh workflow run Release --ref main
+# With it, the same files are published, and the v<version> tag (version
+# from CMakeLists.txt) is created only after every build has passed:
+#   gh workflow run Release --ref main -f publish=true
+
 "on":
-  push:
-    tags: ['v*']
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Create the tag and publish the release
+        type: boolean
+        default: false
 
 permissions:
   contents: write # gh release create
 
 jobs:
+  # Fails before the long builds if the release couldn't be published.
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Check the release
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          version=$(grep -oP '(?<=project\(personal_wiki VERSION )[0-9]+\.[0-9]+\.[0-9]+' CMakeLists.txt)
+          tag="v$version"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          [ "$PUBLISH" = true ] || exit 0
+
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::releases are published from main, not $GITHUB_REF"
+            exit 1
+          fi
+          tools/gen-release-notes.sh "$tag" > /dev/null
+          # ls-remote --exit-code: 0 = found, 2 = not found, else an error.
+          status=0
+          git ls-remote --exit-code origin "refs/tags/$tag" || status=$?
+          if [ "$status" -ne 2 ]; then
+            echo "::error::tag $tag already exists, or looking it up failed (git exit code $status)"
+            exit 1
+          fi
+          # A draft has no tag yet, so the check above can't see it.
+          releases=$(gh release list --limit 1000 --json tagName --jq '.[].tagName')
+          if grep -qxF "$tag" <<< "$releases"; then
+            echo "::error::a release or draft for $tag already exists"
+            exit 1
+          fi
+
   build:
+    needs: check
     strategy:
       fail-fast: false
       matrix:
@@ -82,13 +131,11 @@ jobs:
           retention-days: 7
 
   publish:
-    needs: build
-    # A manual run (workflow_dispatch) starts from a branch, where
-    # GITHUB_REF_NAME is the branch name: publishing would create a
-    # release and a tag called e.g. "main". Such a run stops after the
-    # build jobs, which makes it a rehearsal of the whole matrix.
-    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [check, build]
+    if: inputs.publish
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.check.outputs.tag }}
     steps:
       # fetch-depth 0: tools/gen-release-notes.sh needs CHANGELOG.md's
       # content plus `git describe` on the full tag history to find the
@@ -109,7 +156,7 @@ jobs:
         run: sha256sum *.tar.gz > SHA256SUMS
 
       - name: Generate release notes
-        run: tools/gen-release-notes.sh "$GITHUB_REF_NAME" > release-notes.md
+        run: tools/gen-release-notes.sh "$TAG" > release-notes.md
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
 
@@ -122,4 +169,6 @@ jobs:
         # live: "fatal: not a git repository" without this. Kept even now
         # that a checkout exists, since it costs nothing and removes the
         # dependency on that checkout step's working directory.
-        run: gh release create "$GITHUB_REF_NAME" *.tar.gz SHA256SUMS --notes-file ../release-notes.md --repo "${{ github.repository }}"
+        # --target: the tag goes on the commit that was built, even if main
+        # has moved on since.
+        run: gh release create "$TAG" *.tar.gz SHA256SUMS --target "$GITHUB_SHA" --notes-file ../release-notes.md --repo "${{ github.repository }}"
