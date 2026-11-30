@@ -8,6 +8,13 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+### Fixed
+
+- Editor: the Description field has the same background and focus border
+  as the other property fields.
+- Editor: task checkboxes follow the theme colors in the green and dark
+  themes, and unchecked ones are no longer filled in.
+
 ## [0.19.0] - 2026-11-29
 
 ### Changed
