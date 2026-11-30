@@ -474,7 +474,8 @@ Strip on the device: neither the dev machine's `strip` nor
 `RelWithDebInfo` build on the dev machine if you need symbols for
 `addr2line`/`gdb`.
 
-`.bak-$STAMP` copies are never removed automatically. To roll back, move
+These commands never remove `.bak-$STAMP` copies; `wiki-ops.sh deploy` and
+`update` keep only the newest five `bin`/`static` pairs. To roll back, move
 one back into place and restart.
 
 ## Static-assets-only redeploy (frontend change, no rebuild needed)

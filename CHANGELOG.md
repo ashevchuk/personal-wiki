@@ -16,6 +16,8 @@ binaries — check a running/built copy with `wiki-server --version` or
   commit, and `-dirty` for uncommitted changes to tracked files, in a build
   from a git checkout that isn't exactly the release tag
   (`0.20.0+501f14d-dirty`). Container builds still show the plain version.
+- `wiki-ops.sh deploy` and `update` keep only the newest five
+  `bin.bak-*`/`static.bak-*` pairs on the target.
 
 ### Fixed
 

@@ -183,6 +183,8 @@ Never builds; run `build` first (except for `--variant=release`). An empty
    `--with-backup-timer` also installs the backup timer; set `BACKUP_DIR`
    on the target unless `WIKI_DEPLOY_BACKUP_DIR` provided it (see
    [`systemd`](#systemd) for the write-access drop-in).
+6. Deletes old `bin.bak-$STAMP`/`static.bak-$STAMP` copies, keeping the
+   newest five pairs. Other `.bak` names are left alone.
 
 `--port=N` sets `[server].port` (with `--first-time` only).
 `--triplet` (or `WIKI_DEPLOY_TRIPLET`) selects the `cross` build

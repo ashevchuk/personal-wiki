@@ -1381,6 +1381,16 @@ cmd_deploy_container() {
   remote_sh "sudo mkdir -p '$install_root/vault_data' && sudo chown -R 1000:1000 '$install_root/vault_data' && cd '$install_root' && sudo env ${env_prefix}docker compose $compose_flags up -d"
 }
 
+DEPLOY_BACKUPS_TO_KEEP=5
+
+# Deletes all but the newest bin.bak-/static.bak- pairs. Only exact
+# YYYYMMDD-HHMMSS names match, so hand-made copies are never touched.
+prune_deploy_backups() {
+  local install_root=$1
+  remote_sh "OLD_STAMPS=\$(sudo ls -1 '$install_root' | sed -nE 's/^(bin|static)\.bak-([0-9]{8}-[0-9]{6})\$/\2/p' | sort -ru | tail -n +$((DEPLOY_BACKUPS_TO_KEEP + 1))); \
+for s in \$OLD_STAMPS; do echo \"removing old backup \$s\"; sudo rm -rf \"$install_root/bin.bak-\$s\" \"$install_root/static.bak-\$s\"; done"
+}
+
 cmd_deploy() {
   local flag_target=$1 flag_variant=$2 first_time=$3 with_backup_timer=$4 static_only=$5 skip_verify=$6 qemu_cpu=$7 port_flag=$8 triplet_flag=$9
   local skip_admin_smoke=${10:-0} release_tag_flag=${11:-}
@@ -1464,6 +1474,8 @@ cmd_deploy() {
   fi
 
   cmd_systemd_install "$with_backup_timer" "$WIKI_DEPLOY_INSTALL_ROOT" "$WIKI_DEPLOY_VARIANT"
+
+  prune_deploy_backups "$WIKI_DEPLOY_INSTALL_ROOT"
 
   if [ "$first_time" = 1 ]; then
     cmd_setup_admin "$WIKI_DEPLOY_INSTALL_ROOT" "$WIKI_DEPLOY_VARIANT"
