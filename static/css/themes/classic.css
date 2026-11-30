@@ -1701,8 +1701,8 @@ pre code[class*="language-"] {
   gap: 0.2rem;
   overflow: hidden;
 }
-/* Leading/trailing filler days (adjacent month's real numbers, dimmed,
-   never a link) -- see renderMonthGrid's own comment in calendar.js for
+/* Leading/trailing days of the adjacent months, dimmed -- see
+   renderMonthGrid's own comment in calendar.js for
    why every month always emits 42 cells regardless of its real week
    count. */
 /* A solid --panel-bg-2, not a semi-transparent --panel-bg + opacity --
@@ -1738,6 +1738,9 @@ pre code[class*="language-"] {
   overflow: hidden;
   text-overflow: ellipsis;
   text-decoration: none;
+}
+.calendar-cell-pad .calendar-event {
+  background: var(--bg);
 }
 .calendar-event:hover {
   text-decoration: underline;
@@ -1816,8 +1819,28 @@ pre code[class*="language-"] {
 .calendar-grid-week .calendar-cell {
   min-height: 10rem;
 }
-.calendar-day-view {
-  max-width: 36rem;
+/* min-height, not .content--graph's fixed height: a week with many events
+   has to grow the page instead of being clipped by its cells. Only the
+   auto-sized week rows share the spare height; the weekday header is
+   min-content, so it doesn't. Screen-only and above the stacked-layout
+   breakpoint, where 100vh would come on top of the sidebar. */
+@media screen and (min-width: 721px) {
+  .content--calendar {
+    max-width: none;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 1.5rem;
+  }
+  .content--calendar #cal-body {
+    flex: 1 0 auto;
+    display: flex;
+    flex-direction: column;
+  }
+  .content--calendar .calendar-grid {
+    flex: 1 0 auto;
+    grid-template-rows: min-content;
+  }
 }
 .calendar-day-view-heading {
   font-weight: bold;

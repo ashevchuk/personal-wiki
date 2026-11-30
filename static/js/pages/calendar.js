@@ -22,6 +22,8 @@ window.WikiPages = window.WikiPages || {};
     "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
   ];
 
+  var MONTH_GRID_DAYS = 42;
+
   function pad2(n) {
     return n < 10 ? "0" + n : String(n);
   }
@@ -45,10 +47,6 @@ window.WikiPages = window.WikiPages || {};
     return copy;
   }
 
-  function daysInMonth(y, mZeroBased) {
-    return new Date(y, mZeroBased + 1, 0).getDate();
-  }
-
   // Monday=0 .. Sunday=6, from JS's native Sunday=0 .. Saturday=6.
   function mondayFirstWeekday(d) {
     return (d.getDay() + 6) % 7;
@@ -57,6 +55,11 @@ window.WikiPages = window.WikiPages || {};
   // The Monday on or before `d`.
   function startOfWeek(d) {
     return addDays(d, -mondayFirstWeekday(d));
+  }
+
+  // The Monday the month view's grid starts on, often in the previous month.
+  function monthGridStart(anchor) {
+    return startOfWeek(new Date(anchor.getFullYear(), anchor.getMonth(), 1));
   }
 
   function todayIso() {
@@ -103,43 +106,32 @@ window.WikiPages = window.WikiPages || {};
   // 6-week October otherwise resizes this whole page by two row-heights
   // on every Prev/Next click (same fixed-height fix as the Due-date
   // picker's own calendar widget in date-time-picker.js).
-  // Leading/trailing filler cells show the
-  // adjacent month's real day numbers, dimmed -- purely visual, never
-  // a link -- rather than blank boxes, matching that same widget.
+  // Leading/trailing cells belong to the adjacent months: dimmed, but
+  // with their events like any other day.
   function renderMonthGrid(anchor, eventsByDate) {
-    var year = anchor.getFullYear();
-    var month = anchor.getMonth();
-    var firstWeekday = mondayFirstWeekday(new Date(year, month, 1));
-    var totalDays = daysInMonth(year, month);
+    var gridStart = monthGridStart(anchor);
     var today = todayIso();
 
     var html = '<div class="calendar-grid">';
     for (var i = 0; i < DAY_NAMES.length; i++) {
       html += '<div class="calendar-weekday">' + DAY_NAMES[i] + "</div>";
     }
-    var prevMonthDays = daysInMonth(year, month - 1);
-    for (var lead = firstWeekday; lead > 0; lead--) {
-      html +=
-        '<div class="calendar-cell calendar-cell-pad">' +
-        (prevMonthDays - lead + 1) +
-        "</div>";
-    }
-    for (var day = 1; day <= totalDays; day++) {
-      var date = isoDate(year, month, day);
+    for (var d = 0; d < MONTH_GRID_DAYS; d++) {
+      var day = addDays(gridStart, d);
+      var date = isoFromDate(day);
       var events = eventsFor(eventsByDate, date);
-      var cellClass = "calendar-cell" + (date === today ? " calendar-cell-today" : "");
+      var cellClass =
+        "calendar-cell" +
+        (day.getMonth() === anchor.getMonth() ? "" : " calendar-cell-pad") +
+        (date === today ? " calendar-cell-today" : "");
       html +=
         '<div class="' +
         cellClass +
         '"><div class="calendar-day-num">' +
-        day +
+        day.getDate() +
         "</div>" +
         renderEventLinks(events) +
         "</div>";
-    }
-    var trailing = 42 - (firstWeekday + totalDays);
-    for (var t = 1; t <= trailing; t++) {
-      html += '<div class="calendar-cell calendar-cell-pad">' + t + "</div>";
     }
     html += "</div>";
     return html;
@@ -236,12 +228,11 @@ window.WikiPages = window.WikiPages || {};
       };
     }
     // month
-    var year = anchor.getFullYear();
-    var month = anchor.getMonth();
+    var gridStart = monthGridStart(anchor);
     return {
-      start: isoDate(year, month, 1),
-      end: isoDate(year, month, daysInMonth(year, month)),
-      label: MONTH_NAMES[month] + " " + year,
+      start: isoFromDate(gridStart),
+      end: isoFromDate(addDays(gridStart, MONTH_GRID_DAYS - 1)),
+      label: MONTH_NAMES[anchor.getMonth()] + " " + anchor.getFullYear(),
     };
   }
 
@@ -262,6 +253,7 @@ window.WikiPages = window.WikiPages || {};
     var anchor = new Date();
     var viewMode = "month"; // "month" | "week" | "day"
 
+    container.classList.add("content--calendar");
     container.innerHTML =
       "<h1>Calendar</h1>" +
       '<div class="calendar-toolbar">' +

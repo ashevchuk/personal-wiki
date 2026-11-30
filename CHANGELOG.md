@@ -8,12 +8,19 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+### Changed
+
+- Calendar: the Month and Week views fill the window, and the Day view
+  uses its full width.
+
 ### Fixed
 
 - Editor: the Description field has the same background and focus border
   as the other property fields.
 - Editor: task checkboxes follow the theme colors in the green and dark
   themes, and unchecked ones are no longer filled in.
+- Calendar: the Month view shows events on the dimmed days of the previous
+  and next months.
 
 ## [0.19.0] - 2026-11-29
 

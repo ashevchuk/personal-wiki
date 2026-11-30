@@ -70,6 +70,8 @@ row; an all-day event (no time) gets its own section above the grid,
 instead of being placed in a made-up "00:00" slot. Month and Week views
 show the same events as compact chips — time-prefixed when there is one
 (`16:00 Meeting with Google`), sorted all-day events first, then by time.
+The Month view's dimmed days from the previous and next months show their
+events too.
 
 ## Multiple calendars
 
