@@ -51,7 +51,8 @@ browser:
 
 - `[[wiki-links]]` with automatic backlinks; a graph view of the whole
   vault and a local graph per document.
-- Namespaced tags: `lang/cpp` groups into a tree in the sidebar.
+- Namespaced tags: `lang/cpp` groups into a tree in the sidebar, and
+  filtering by `lang` includes it.
 - Toast UI Editor (WYSIWYG and markdown), drag-and-drop uploads, document
   history with diff and restore.
 - Optional **Draft** and **Chat** agents backed by an OpenAI-compatible

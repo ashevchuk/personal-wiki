@@ -352,6 +352,33 @@ TEST_CASE("CalendarQueries: folder filter scopes to one calendar", "[CalendarQue
   REQUIRE_FALSE(hasDate(workOnly, "personal/dentist.md", "2026-03-03"));
 }
 
+TEST_CASE("CalendarQueries: tag filter includes subtags and still ANDs the listed tags",
+          "[CalendarQueries]") {
+  TempDb db;
+  Database database(db.path());
+  database.migrate();
+  IndexUpdater updater(database);
+  auto tagged = [](std::string path, std::vector<std::string> tags) {
+    DocumentIndexEntry e = makeEntry(std::move(path), "public", "2026-03-10");
+    e.tags = std::move(tags);
+    return e;
+  };
+  updater.upsertOne(tagged("both.md", {"work/team", "standup"}));
+  updater.upsertOne(tagged("two-subtags.md", {"work/team", "work/client"}));
+  updater.upsertOne(tagged("similar.md", {"workshop", "standup"}));
+
+  CalendarQueries calendar(database);
+  const auto work = calendar.eventsBetween("2026-03-01", "2026-03-31", true, "", {"work"});
+  REQUIRE(work.size() == 2);
+  REQUIRE(hasDate(work, "both.md", "2026-03-10"));
+  REQUIRE(hasDate(work, "two-subtags.md", "2026-03-10"));
+
+  const auto standups =
+      calendar.eventsBetween("2026-03-01", "2026-03-31", true, "", {"work", "standup"});
+  REQUIRE(standups.size() == 1);
+  REQUIRE(hasDate(standups, "both.md", "2026-03-10"));
+}
+
 TEST_CASE("CalendarQueries: an invalid date range returns nothing rather than "
           "throwing",
           "[CalendarQueries]") {

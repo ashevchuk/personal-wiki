@@ -96,6 +96,31 @@ TEST_CASE("QueryBlocks: tag filter requires ALL listed tags (AND, not OR)",
   REQUIRE(result.rows[0].path == "both.md");
 }
 
+TEST_CASE("QueryBlocks: tag filter includes subtags and still ANDs the listed tags",
+          "[QueryBlocks]") {
+  TempDb db;
+  Database database(db.path());
+  database.migrate();
+  IndexUpdater updater(database);
+  updater.upsertOne(makeEntry("both.md", "public", {"lang/cpp", "cheatsheet"}));
+  updater.upsertOne(makeEntry("parent.md", "public", {"lang"}));
+  updater.upsertOne(makeEntry("similar.md", "public", {"language", "cheatsheet"}));
+  updater.upsertOne(makeEntry("two-subtags.md", "public", {"lang/cpp", "lang/python"}));
+
+  FtsSearch fts(database);
+  QueryBlocks qb(database, fts);
+  auto paths = [&](const char* raw) {
+    const auto result = qb.parseAndRun(raw, true);
+    REQUIRE(result.ok);
+    std::vector<std::string> out;
+    for (const auto& row : result.rows) out.push_back(row.path);
+    return out;
+  };
+  REQUIRE(paths("tag: lang\nsort: path") ==
+          std::vector<std::string>{"both.md", "parent.md", "two-subtags.md"});
+  REQUIRE(paths("tag: lang, cheatsheet") == std::vector<std::string>{"both.md"});
+}
+
 TEST_CASE("QueryBlocks: sloppy whitespace around keys/values/commas is tolerated",
           "[QueryBlocks]") {
   TempDb db;

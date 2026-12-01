@@ -90,7 +90,8 @@ uses: keep work and personal events apart with `tag: work`/`tag: personal`,
 or by folder (`calendars/work/`, `calendars/personal/`), and scope a view
 to just one with `folder=`/`tag=` on `GET /api/calendar`. The `/calendar`
 page itself has no filter and always shows everything; for a per-calendar
-list on a page, use a `query` block with `tag:` or `folder:`.
+list on a page, use a `query` block with `tag:` or `folder:`. A tag includes
+its subtags: `work` also matches `work/team`.
 
 ## Visibility
 

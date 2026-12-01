@@ -8,6 +8,22 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+### Changed
+
+- Filtering by a tag now includes its subtags: `lang` also finds documents
+  tagged `lang/cpp`, but not `language`. This applies to search, `query`
+  blocks, the calendar, the MCP tools and the built-in agent. Existing
+  `query` blocks that filter by a parent tag can list more documents.
+- Tag counts match that filter: a parent's count includes its subtags, with
+  each document counted once. `/api/nav/tags` and the `list_tags` tool also
+  list a parent that no document carries itself.
+
+### Fixed
+
+- Sidebar: a tag with subtags can be opened, like a folder. Its name opens
+  the search for that tag and the arrow expands it. Before, the whole row
+  only expanded it, and a parent tag that was in use had a second row.
+
 ## [0.23.0] - 2026-11-30
 
 ### Added

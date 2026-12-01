@@ -2300,6 +2300,31 @@ def run_checks(sandbox, vault, server_bin):
           anon_tags.get("e2e", 0) == 1 and admin_tags.get("e2e", 0) == 2,
           f"anon={anon_tags} admin={admin_tags}")
 
+    for path, visibility, tags in (
+            ("notes/subtag-public.md", "public", ["e2etree/mid/leaf", "e2etree/other"]),
+            ("notes/subtag-private.md", "private", ["e2etree/mid", "e2etree/hidden/leaf"])):
+        status, _, _ = admin.post_json(
+            "/api/documents",
+            {"path": path, "title": path, "tags": tags, "type": "",
+             "visibility": visibility, "body": "subtag test"},
+            headers={"X-CSRF-Token": csrf})
+        check(f"create {path}", status == 201, f"status={status}")
+    for who, client, expected in (
+            ("anon", anon, {"e2etree": 1, "e2etree/mid": 1, "e2etree/mid/leaf": 1,
+                            "e2etree/other": 1}),
+            ("admin", admin, {"e2etree": 2, "e2etree/mid": 2, "e2etree/mid/leaf": 1,
+                              "e2etree/other": 1, "e2etree/hidden": 1,
+                              "e2etree/hidden/leaf": 1})):
+        _, _, body = client.get("/api/nav/tags")
+        counts = {t["tag"]: t["count"] for t in json.loads(body)
+                  if t["tag"].startswith("e2etree")}
+        check(f"{who} tag tree: parents listed, documents counted once, nothing leaked",
+              counts == expected, f"counts={counts}")
+        totals = {tag: client.get_json("/api/search?tag=" + urllib.parse.quote(tag))[2]["total"]
+                  for tag in expected}
+        check(f"{who} search by tag finds as many documents as the tag's count",
+              totals == expected, f"totals={totals}")
+
     # --- 6b. /api/query (```query block engine) -------------------------
     status, _, body = anon.get_json("/api/query?q=" + urllib.parse.quote("tag: e2e"))
     paths = [r["path"] for r in body["rows"]]

@@ -1,6 +1,7 @@
 #include "index/CalendarQueries.h"
 
 #include "index/Statement.h"
+#include "index/TagFilter.h"
 
 #include <cctype>
 #include <chrono>
@@ -147,18 +148,8 @@ TaskStatus openOrOverdue(chr::year_month_day date, const std::optional<chr::year
 void appendTagFilter(std::vector<std::string>& whereClauses,
                       std::vector<std::function<void(Statement&, int)>>& binders,
                       const std::vector<std::string>& tags) {
-  if (tags.empty()) return;
-  std::string inList;
-  for (size_t i = 0; i < tags.size(); ++i) {
-    if (i) inList += ", ";
-    inList += "?";
-  }
-  whereClauses.push_back(
-      "d.rowid_id IN (SELECT dt.document_rowid FROM document_tags dt "
-      "JOIN tags t ON t.id = dt.tag_id WHERE t.name IN (" +
-      inList + ") GROUP BY dt.document_rowid HAVING COUNT(DISTINCT t.id) = " +
-      std::to_string(tags.size()) + ")");
   for (const auto& tag : tags) {
+    whereClauses.push_back(kTagFilterClause);
     binders.push_back([tag](Statement& s, int idx) { s.bind(idx, tag); });
   }
 }

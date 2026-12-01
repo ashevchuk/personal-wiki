@@ -11,7 +11,9 @@ namespace wikicore::controllers {
 //                     Flat, not nested — building the folder tree from
 //                     path segments is left to whatever consumes this
 //                     (no dedicated nav sidebar view exists yet).
-// GET /api/nav/tags - JSON array of {tag, count} of visible documents.
+// GET /api/nav/tags - JSON array of {tag, count} of visible documents;
+//                     a parent tag is always listed and its count
+//                     includes its subtags.
 // GET /api/nav/types - JSON array of {type, count} of doc_type values in
 //                      use among visible documents. Backs the search
 //                      page's type multiselect the same way /api/nav/tags

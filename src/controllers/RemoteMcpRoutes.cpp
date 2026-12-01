@@ -205,7 +205,7 @@ Json::Value buildToolsList(bool writeEnabled, bool skillWriteEnabled) {
   {
     Json::Value props;
     props["query"] = stringParam("Search text");
-    props["tags"] = stringArrayParam("Require all of these tags");
+    props["tags"] = stringArrayParam("Require all of these tags; each includes its subtags");
     props["type"] = stringParam("Filter by document type");
     props["limit"] = numberParam("Max results (default 20, at most 200)");
     tools.append(toolSchema(
@@ -226,12 +226,12 @@ Json::Value buildToolsList(bool writeEnabled, bool skillWriteEnabled) {
   }
   {
     Json::Value props(Json::objectValue);
-    tools.append(toolSchema("list_tags", "List every tag in use, with document counts.",
+    tools.append(toolSchema("list_tags", "List every tag in use, with document counts; a parent tag's count includes its subtags.",
                              props, {}));
   }
   {
     Json::Value props;
-    props["tag"] = stringParam("Filter by exact tag");
+    props["tag"] = stringParam("Filter by tag, including its subtags");
     props["type"] = stringParam("Filter by document type");
     props["folder"] = stringParam("Filter by path prefix, e.g. \"notes/\"");
     props["limit"] = numberParam("Page size (default 50, at most 200)");
@@ -259,7 +259,7 @@ Json::Value buildToolsList(bool writeEnabled, bool skillWriteEnabled) {
     props["start"] = stringParam("Start date, inclusive, YYYY-MM-DD");
     props["end"] = stringParam("End date, inclusive, YYYY-MM-DD");
     props["folder"] = stringParam("Restrict to a path prefix, e.g. \"notes/\"");
-    props["tags"] = stringArrayParam("Restrict to documents having all of these tags");
+    props["tags"] = stringArrayParam("Restrict to documents having all of these tags; each includes its subtags");
     tools.append(toolSchema(
         "get_calendar_events",
         "Calendar events (documents with a due date, same engine as "

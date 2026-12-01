@@ -33,14 +33,24 @@ std::vector<TagCount> NavQueries::tagCounts(bool includePrivate) const {
   // lowercase one ('Z' < 'a'), which reads as broken, not alphabetical,
   // to a human. Count is still shown next to each tag ("#food (3)") —
   // only the ORDER changed, no information lost.
+  //
+  // rtrim(name, <name without slashes>) cuts everything after the last
+  // '/', so each recursive step yields the parent. UNION, not UNION ALL,
+  // keeps one row per document and tag, which makes COUNT(*) exact.
+  // substr(name, 2) skips a leading '/', whose parent would be empty.
   Statement stmt(
       db_.handle(),
-      "SELECT t.name, COUNT(*) FROM tags t "
+      "WITH RECURSIVE tagged(name, document_rowid) AS ("
+      "SELECT t.name, dt.document_rowid FROM tags t "
       "JOIN document_tags dt ON dt.tag_id = t.id "
       "JOIN documents d ON d.rowid_id = dt.document_rowid "
       "WHERE (?1 = 1 OR d.visibility = 'public') "
-      "GROUP BY t.name "
-      "ORDER BY t.name COLLATE NOCASE ASC;");
+      "UNION "
+      "SELECT substr(name, 1, length(rtrim(name, replace(name, '/', ''))) - 1), "
+      "document_rowid FROM tagged WHERE instr(substr(name, 2), '/') > 0) "
+      "SELECT name, COUNT(*) FROM tagged "
+      "GROUP BY name "
+      "ORDER BY name COLLATE NOCASE ASC;");
   stmt.bind(1, static_cast<int64_t>(includePrivate ? 1 : 0));
 
   std::vector<TagCount> results;

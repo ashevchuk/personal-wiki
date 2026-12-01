@@ -1,6 +1,7 @@
 #include "index/FtsSearch.h"
 
 #include "index/Statement.h"
+#include "index/TagFilter.h"
 
 #ifdef WIKI_ENABLE_SQLITE_VEC
 #include "index/EmbeddingIndexer.h"
@@ -84,10 +85,6 @@ std::string buildMatchExpression(const std::string& rawText) {
 constexpr const char* kTagsSubquery =
     "(SELECT GROUP_CONCAT(t.name, ',') FROM document_tags dt "
     " JOIN tags t ON t.id = dt.tag_id WHERE dt.document_rowid = d.rowid_id)";
-
-constexpr const char* kTagFilterClause =
-    "EXISTS (SELECT 1 FROM document_tags dt2 JOIN tags t2 ON t2.id = dt2.tag_id "
-    "WHERE dt2.document_rowid = d.rowid_id AND t2.name = ?)";
 
 // Appends the tag/docType/folder filter clauses shared by every query
 // variant below (plain browse, BM25 candidate retrieval, and the

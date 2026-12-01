@@ -70,9 +70,10 @@ first MCP client connection.
   such as `overdue since 2026-10-05 (2 missed)`.
 - **list_tags**() — every tag with its document count, e.g.
   `[{"tag": "lang/cpp", "count": 3}, {"tag": "meta", "count": 12}, ...]`.
-  `/` has no meaning to the server, but the web UI groups tags like
-  `lang/cpp` into a tree, so namespaced tags are worth choosing when
-  creating documents.
+  `/` separates a tag from its subtags. Wherever a tool filters by tag,
+  `lang` also matches `lang/cpp`, but not `language`. A parent's count
+  includes its subtags, each document once, and a parent is listed even
+  if no document carries it itself.
 - **list_documents**(tag?, type?, folder?, limit?, offset?) — browsing
   without a search query, with pagination. `folder` is a path prefix
   (`"notes/"` matches both `notes/foo.md` and `notes/sub/bar.md`).

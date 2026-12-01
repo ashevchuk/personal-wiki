@@ -25,7 +25,7 @@ Save the document, view it, and the block becomes a real table: Title / Tags
 
 | Key | What it does | Example |
 |---|---|---|
-| `tag` | Only documents carrying **every** listed tag (comma-separated = AND, not OR) | `tag: cpp, cheatsheet` |
+| `tag` | Only documents carrying **every** listed tag (comma-separated = AND, not OR). A tag includes its subtags: `lang` also matches `lang/cpp`, but not `language` | `tag: cpp, cheatsheet` |
 | `type` | Exact match against a document's front-matter `type` | `type: recipe` |
 | `folder` | Path **prefix** match — not a substring, and no wildcard needed. Moving the folder in the app rewrites this line | `folder: recipes/dinner/` |
 | `orphans` | `true` — only documents nothing links to via `[[wiki-link]]` (a mention inside code is not a link) | `orphans: true` |

@@ -366,47 +366,6 @@ body.sidebar-resizing {
   padding: 0.2rem 0.4rem;
   font-size: 0.8rem;
 }
-/* A real <button>, not the <span> wrapper + separate <button class="nav-
-   arrow-btn"> pair buildTree's document folders use — a tag namespace
-   group has no second, separately-clickable label link to coexist with
-   (see buildTags's own comment on why), so this needs its own complete
-   set of button-reset styles rather than borrowing .nav-folder-btn
-   (that class is a flex-container <span> in the document tree, never
-   itself a <button> — applying it to a real <button> here would leave
-   the browser's own default button chrome showing through). */
-.nav-tag-group-btn {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-  width: 100%;
-  text-align: left;
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  color: var(--fg-dim);
-  font: inherit;
-  text-shadow: none;
-  cursor: pointer;
-  /* `font: inherit` above resets family/size/weight/line-height, but
-     text-transform and letter-spacing are NOT part of the `font`
-     shorthand — the base `button { text-transform: uppercase;
-     letter-spacing: 0.05em; }` rule (further down this file, meant for
-     real action buttons like EDIT/HISTORY/DELETE) leaked through here
-     uncontested, rendering a namespace group's own name in caps
-     ("lang/" showing as "LANG/") even though nothing about a tag
-     group's name is meant to be shouted — a leaf tag right below it in
-     the same tree is a plain <a>, never touched by the button rule,
-     and stays exactly as typed. Caught live comparing real namespaced
-     tags side by side, not a hypothetical. Reset explicitly rather
-     than relying on `font: inherit` to imply it does. */
-  text-transform: none;
-  letter-spacing: normal;
-}
-.nav-tag-group-btn:hover {
-  background: none;
-  color: var(--fg);
-}
 .sidebar-section li {
   margin: 0.15rem 0;
 }

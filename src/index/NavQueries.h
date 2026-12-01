@@ -33,6 +33,9 @@ class NavQueries {
   // Ordered by path — callers build a folder tree by splitting on '/'.
   std::vector<DocSummary> listVisibleDocuments(bool includePrivate) const;
 
+  // `count` is the number of documents the tag filter (see TagFilter.h)
+  // finds: each document in the tag's subtree, once. A parent no document
+  // carries itself ("project" for "project/wiki") is listed too.
   std::vector<TagCount> tagCounts(bool includePrivate) const;
 
   // Same visibility-gated shape as tagCounts, over documents.doc_type

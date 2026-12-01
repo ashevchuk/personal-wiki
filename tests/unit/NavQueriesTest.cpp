@@ -5,6 +5,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <filesystem>
+#include <map>
 
 namespace fs = std::filesystem;
 using namespace wikicore::index;
@@ -110,6 +111,37 @@ TEST_CASE("NavQueries::tagCounts sorts alphabetically, case-insensitively, "
   REQUIRE(tags[0].tag == "Apple");
   REQUIRE(tags[1].tag == "banana");
   REQUIRE(tags[2].tag == "zebra");
+}
+
+TEST_CASE("NavQueries::tagCounts counts each document once per tag subtree and "
+          "lists parents no document carries",
+          "[NavQueries]") {
+  TempDb db;
+  Database database(db.path());
+  database.migrate();
+  IndexUpdater updater(database);
+  updater.upsertOne(makeEntry("a.md", "public", {"lang", "lang/cpp", "lang/python"}));
+  updater.upsertOne(makeEntry("b.md", "public", {"lang/cpp"}));
+  updater.upsertOne(makeEntry("c.md", "public", {"project/llm/app"}));
+  updater.upsertOne(makeEntry("d.md", "private", {"lang/secret", "hidden/tag"}));
+  updater.upsertOne(makeEntry("e.md", "public", {"/leading"}));
+
+  auto counts = [&](bool includePrivate) {
+    std::map<std::string, int64_t> out;
+    for (const auto& t : NavQueries(database).tagCounts(includePrivate)) out[t.tag] = t.count;
+    return out;
+  };
+  REQUIRE(counts(false) == std::map<std::string, int64_t>{{"/leading", 1},
+                                                          {"lang", 2},
+                                                          {"lang/cpp", 2},
+                                                          {"lang/python", 1},
+                                                          {"project", 1},
+                                                          {"project/llm", 1},
+                                                          {"project/llm/app", 1}});
+
+  const auto admin = counts(true);
+  REQUIRE(admin.at("lang") == 3);
+  REQUIRE(admin.at("hidden") == 1);
 }
 
 TEST_CASE("NavQueries::typeCounts excludes untyped docs and leaks no count "

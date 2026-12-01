@@ -16,6 +16,7 @@ struct SearchQuery {
   std::string text;               // FTS5 MATCH pattern; empty = "browse" mode
   std::optional<std::string> tag;
   // AND semantics: a matching document must carry every tag listed here.
+  // Both `tag` and `tags` include subtags (see TagFilter.h).
   // Independent of `tag` above (both can be set; used by different
   // callers — the HTTP search API sets `tag`, the MCP tools set `tags`).
   std::vector<std::string> tags;

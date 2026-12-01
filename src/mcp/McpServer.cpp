@@ -1135,7 +1135,7 @@ void runServer(const std::string& serverName, const std::string& serverVersion,
               "Full-text search over the wiki's documents (FTS5, ranked). "
               "Returns matching documents with a highlighted snippet.")
           .with_string_param("query", "Search text", true)
-          .with_array_param("tags", "Require all of these tags", "string", false)
+          .with_array_param("tags", "Require all of these tags; each includes its subtags", "string", false)
           .with_string_param("type", "Filter by document type", false)
           .with_number_param("limit", "Max results (default 20, at most 200)", false)
           .build();
@@ -1159,7 +1159,7 @@ void runServer(const std::string& serverName, const std::string& serverVersion,
 
   tool listTagsTool =
       tool_builder("list_tags")
-          .with_description("List every tag in use, with document counts.")
+          .with_description("List every tag in use, with document counts; a parent tag's count includes its subtags.")
           .build();
   srv.register_tool(listTagsTool, makeListTagsHandler(nav, includePrivate));
 
@@ -1168,7 +1168,7 @@ void runServer(const std::string& serverName, const std::string& serverVersion,
           .with_description(
               "Browse/list documents (no search text) with optional tag/"
               "type/folder filters and pagination.")
-          .with_string_param("tag", "Filter by exact tag", false)
+          .with_string_param("tag", "Filter by tag, including its subtags", false)
           .with_string_param("type", "Filter by document type", false)
           .with_string_param("folder", "Filter by path prefix, e.g. \"notes/\"", false)
           .with_number_param("limit", "Page size (default 50, at most 200)", false)
@@ -1200,7 +1200,7 @@ void runServer(const std::string& serverName, const std::string& serverVersion,
           .with_string_param("start", "Start date, inclusive, YYYY-MM-DD", true)
           .with_string_param("end", "End date, inclusive, YYYY-MM-DD", true)
           .with_string_param("folder", "Restrict to a path prefix, e.g. \"notes/\"", false)
-          .with_array_param("tags", "Restrict to documents having all of these tags",
+          .with_array_param("tags", "Restrict to documents having all of these tags; each includes its subtags",
                              "string", false)
           .build();
   srv.register_tool(getCalendarEventsTool,

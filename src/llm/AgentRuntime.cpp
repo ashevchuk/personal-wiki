@@ -596,7 +596,7 @@ nlohmann::json AgentRuntime::toolSchemas(const std::string& kind) {
          {{"type", "object"},
           {"properties",
            {{"query", strProp("Search text")},
-            {"tags", arrStr("Require all of these tags")},
+            {"tags", arrStr("Require all of these tags; each includes its subtags")},
             {"type", strProp("Filter by document type")}}},
           {"required", nlohmann::json::array({"query"})}}}}},
   });
@@ -618,7 +618,7 @@ nlohmann::json AgentRuntime::toolSchemas(const std::string& kind) {
       {"type", "function"},
       {"function",
        {{"name", "list_tags"},
-        {"description", "Every tag in use, with document counts."},
+        {"description", "Every tag in use, with document counts; a parent tag's count includes its subtags."},
         {"parameters", {{"type", "object"}, {"properties", nlohmann::json::object()}}}}},
   });
   tools.push_back({
@@ -636,7 +636,7 @@ nlohmann::json AgentRuntime::toolSchemas(const std::string& kind) {
         {"parameters",
          {{"type", "object"},
           {"properties",
-           {{"tag", strProp("Filter by exact tag")},
+           {{"tag", strProp("Filter by tag, including its subtags")},
             {"type", strProp("Filter by document type")},
             {"folder", strProp("Path prefix, e.g. notes/")}}}}}}},
   });
@@ -679,7 +679,7 @@ nlohmann::json AgentRuntime::toolSchemas(const std::string& kind) {
            {{"start", strProp("Start date, inclusive, YYYY-MM-DD")},
             {"end", strProp("End date, inclusive, YYYY-MM-DD")},
             {"folder", strProp("Restrict to a path prefix, e.g. notes/")},
-            {"tags", arrStr("Restrict to documents having all of these tags")}}},
+            {"tags", arrStr("Restrict to documents having all of these tags; each includes its subtags")}}},
           {"required", nlohmann::json::array({"start", "end"})}}}}},
   });
   tools.push_back({

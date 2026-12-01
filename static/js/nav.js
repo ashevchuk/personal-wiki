@@ -140,131 +140,90 @@
     render(root, container, "");
   }
 
-  // /api/nav/tags (NavQueries::tagCounts) returns a FLAT list,
-  // alphabetically sorted (COLLATE NOCASE) — no client-side re-sort here,
-  // the server's own order is authoritative. A tag containing '/'
-  // (e.g. "lang/cpp", "project/wiki") is grouped into a collapsible tree
-  // HERE, client-side, on exactly the same '/'-split convention buildTree
-  // above already uses for document folders — a namespaced flat list
-  // gets just as unusable past a few dozen entries as a flat document
-  // list did, so it gets the same fix instead of a second, different nav
-  // idiom invented for what's structurally the same problem. A tag with
-  // no '/' stays a plain root-level leaf, unchanged from before.
+  // /api/nav/tags (NavQueries::tagCounts) returns a FLAT list that always
+  // includes every parent tag; the tree is built here from '/' segments.
+  // Its order (alphabetical, case-insensitive) is kept. Its counts are
+  // used as they are: adding up the children would count a document
+  // tagged both "lang/cpp" and "lang/python" twice.
   //
-  // `filterQuery`, when non-empty, prunes to leaves whose FULL tag
-  // string contains it (case-insensitive) and force-expands every group
-  // that survives pruning, regardless of that group's persisted collapse
-  // state — a search-time reveal isn't "the reader chose to leave this
-  // open", so it's never written to localStorage either way. Cheap
-  // enough to rebuild the whole tree from scratch on every keystroke at
-  // realistic tag-count scale — same call this app already made for
-  // quick-open.js's own filtered list, no debounce there either.
+  // `filterQuery`, when non-empty, keeps only tags that contain it
+  // (case-insensitive) and their parents, all expanded. That expansion
+  // isn't the reader's own choice, so it's never saved.
   function buildTags(container, tags, bp, filterQuery) {
-    var root = { children: {}, tags: [] };
-    tags.forEach(function (t) {
-      var parts = t.tag.split("/");
-      var node = root;
-      for (var i = 0; i < parts.length - 1; i++) {
-        node.children[parts[i]] = node.children[parts[i]] || { children: {}, tags: [] };
-        node = node.children[parts[i]];
-      }
-      node.tags.push(t);
-    });
-
     var q = (filterQuery || "").trim().toLowerCase();
     var expandedSet = loadExpandedSet(EXPANDED_TAGS_KEY);
 
-    function matches(fullTag) {
-      return !q || fullTag.toLowerCase().indexOf(q) !== -1;
+    var nodes = new Map();
+    tags.forEach(function (t) {
+      nodes.set(t.tag, { tag: t.tag, name: t.tag, count: t.count, children: [] });
+    });
+    var roots = [];
+    nodes.forEach(function (node) {
+      var slash = node.tag.lastIndexOf("/");
+      // A leading '/' has no parent tag before it.
+      if (slash > 0) {
+        node.name = node.tag.slice(slash + 1);
+        nodes.get(node.tag.slice(0, slash)).children.push(node);
+      } else {
+        roots.push(node);
+      }
+    });
+
+    function hasMatch(node) {
+      return node.tag.toLowerCase().indexOf(q) !== -1 || node.children.some(hasMatch);
     }
 
-    // A group survives the filter if ANY leaf anywhere underneath it
-    // (at any depth) matches — recursive, so a match three levels down
-    // still keeps every ancestor group visible (and, below, expanded).
-    function nodeHasMatch(node) {
-      if (node.tags.some(function (t) { return matches(t.tag); })) return true;
-      return Object.keys(node.children).some(function (name) {
-        return nodeHasMatch(node.children[name]);
+    function tagLink(node) {
+      return el("a", {
+        href: bp + "/search?tag=" + encodeURIComponent(node.tag),
+        text: node.name + " (" + node.count + ")",
       });
     }
 
-    // Own count plus every descendant's — a collapsed "lang/ (14)" tells
-    // you something useful without having to open it first.
-    function totalCount(node) {
-      var sum = node.tags.reduce(function (acc, t) {
-        return acc + t.count;
-      }, 0);
-      Object.keys(node.children).forEach(function (name) {
-        sum += totalCount(node.children[name]);
+    function renderGroup(node) {
+      var isExpanded = q.length > 0 || !!expandedSet[node.tag];
+      var childrenEl = el("ul", {
+        class: isExpanded ? "nav-children" : "nav-children collapsed",
       });
-      return sum;
+      var arrow = el("span", { class: "nav-arrow", text: isExpanded ? "▾" : "▸" });
+      var arrowBtn = el("button", { type: "button", class: "nav-arrow-btn" });
+      arrowBtn.appendChild(arrow);
+      arrowBtn.addEventListener("click", function () {
+        var collapsed = childrenEl.classList.toggle("collapsed");
+        arrow.textContent = collapsed ? "▸" : "▾";
+        if (collapsed) delete expandedSet[node.tag];
+        else expandedSet[node.tag] = true;
+        saveExpandedSet(EXPANDED_TAGS_KEY, expandedSet);
+      });
+      var row = el("span", { class: "nav-folder-btn" });
+      row.appendChild(arrowBtn);
+      var label = tagLink(node);
+      label.className = "nav-folder-label";
+      row.appendChild(label);
+      var li = el("li");
+      li.appendChild(row);
+      render(node.children, childrenEl);
+      li.appendChild(childrenEl);
+      return li;
     }
 
-    function render(node, targetEl, pathPrefix) {
+    function render(siblings, targetEl) {
       var ul = el("ul");
-      Object.keys(node.children)
-        .sort()
-        .forEach(function (name) {
-          var childNode = node.children[name];
-          if (!nodeHasMatch(childNode)) return;
-
-          var childPrefix = pathPrefix + name;
-          var forceOpen = q.length > 0;
-          var isExpanded = forceOpen || !!expandedSet[childPrefix];
-          var childUl = el("ul", {
-            class: isExpanded ? "nav-children" : "nav-children collapsed",
-          });
-          var arrow = el("span", { class: "nav-arrow", text: isExpanded ? "▾" : "▸" });
-          var label = el("span", {
-            text: name + " (" + totalCount(childNode) + ")",
-          });
-          // The WHOLE row toggles here, unlike buildTree's document
-          // folders (separate arrow-button vs. label-link) — a tag
-          // namespace group has no equivalent of /folder/{path} to
-          // navigate a label to, so there's no second action competing
-          // for the click; making the whole row the target is just a
-          // bigger, easier-to-hit toggle instead of the narrow arrow
-          // glyph alone.
-          var btn = el("button", { type: "button", class: "nav-tag-group-btn" });
-          btn.appendChild(arrow);
-          btn.appendChild(label);
-          btn.addEventListener("click", function () {
-            var collapsed = childUl.classList.toggle("collapsed");
-            arrow.textContent = collapsed ? "▸" : "▾";
-            if (collapsed) delete expandedSet[childPrefix];
-            else expandedSet[childPrefix] = true;
-            saveExpandedSet(EXPANDED_TAGS_KEY, expandedSet);
-          });
-          var li = el("li");
-          li.appendChild(btn);
-          render(childNode, childUl, childPrefix + "/");
-          li.appendChild(childUl);
-          ul.appendChild(li);
-        });
-
-      node.tags
-        .filter(function (t) {
-          return matches(t.tag);
-        })
-        .forEach(function (t) {
-          var li = el("li");
-          var a = el("a", { href: bp + "/search?tag=" + encodeURIComponent(t.tag) });
-          // Under a group, show just the leaf's own last segment
-          // ("cpp"), not the full "lang/cpp" — the group header above it
-          // already established the prefix, same as the document tree
-          // only ever shows a filename once inside a folder, never the
-          // whole path again.
-          var leafName = t.tag.slice(pathPrefix.length);
-          a.textContent = leafName + " (" + t.count + ")";
-          li.appendChild(a);
-          ul.appendChild(li);
-        });
-
+      var visible = siblings.filter(hasMatch);
+      visible.forEach(function (node) {
+        if (node.children.length > 0) ul.appendChild(renderGroup(node));
+      });
+      visible.forEach(function (node) {
+        if (node.children.length > 0) return;
+        var li = el("li");
+        li.appendChild(tagLink(node));
+        ul.appendChild(li);
+      });
       targetEl.appendChild(ul);
     }
 
     container.innerHTML = "";
-    render(root, container, "");
+    render(roots, container);
   }
 
   document.addEventListener("DOMContentLoaded", function () {

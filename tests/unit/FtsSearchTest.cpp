@@ -209,6 +209,57 @@ TEST_CASE("FtsSearch tags (plural) filter uses AND semantics", "[FtsSearch]") {
   REQUIRE(results[0].path == "a.md");
 }
 
+TEST_CASE("FtsSearch tag filters include subtags", "[FtsSearch]") {
+  TempDb db;
+  Database database(db.path());
+  database.migrate();
+  IndexUpdater updater(database);
+  updater.upsertOne(makeEntry("parent.md", "P", "public", "note", {"lang"}, "pasta"));
+  updater.upsertOne(makeEntry("child.md", "C", "public", "note", {"lang/cpp"}, "pasta"));
+  updater.upsertOne(makeEntry("deep.md", "D", "public", "note", {"lang/cpp/stl"}, "pasta"));
+  updater.upsertOne(makeEntry("similar.md", "S", "public", "note", {"language"}, "pasta"));
+  updater.upsertOne(makeEntry("nested.md", "N", "public", "note", {"my/lang"}, "pasta"));
+  updater.upsertOne(makeEntry("case.md", "U", "public", "note", {"Lang/cpp"}, "pasta"));
+
+  FtsSearch search(database);
+  auto pathsFor = [&](const SearchQuery& q) {
+    int64_t total = 0;
+    std::vector<std::string> paths;
+    for (const auto& r : search.search(q, &total)) paths.push_back(r.path);
+    REQUIRE(total == static_cast<int64_t>(paths.size()));
+    std::sort(paths.begin(), paths.end());
+    return paths;
+  };
+
+  for (const char* text : {"", "pasta"}) {
+    SearchQuery single;
+    single.text = text;
+    single.tag = "lang";
+    REQUIRE(pathsFor(single) == std::vector<std::string>{"child.md", "deep.md", "parent.md"});
+
+    SearchQuery plural;
+    plural.text = text;
+    plural.tags = {"lang", "lang/cpp"};
+    REQUIRE(pathsFor(plural) == std::vector<std::string>{"child.md", "deep.md"});
+  }
+}
+
+TEST_CASE("FtsSearch tag filter treats wildcard characters literally", "[FtsSearch]") {
+  TempDb db;
+  Database database(db.path());
+  database.migrate();
+  IndexUpdater updater(database);
+  updater.upsertOne(makeEntry("literal.md", "L", "public", "note", {"a_b%/x"}, "pasta"));
+  updater.upsertOne(makeEntry("other.md", "O", "public", "note", {"aXbY/x"}, "pasta"));
+
+  FtsSearch search(database);
+  SearchQuery q;
+  q.tag = "a_b%";
+  const auto results = search.search(q);
+  REQUIRE(results.size() == 1);
+  REQUIRE(results[0].path == "literal.md");
+}
+
 // Regression test for a real, live-observed report: searching "time"
 // found a document containing the literal word "time" but missed one
 // that only ever said "Timer"/"Timers" — porter stemming doesn't reduce
