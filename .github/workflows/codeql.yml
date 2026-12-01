@@ -58,13 +58,15 @@ jobs:
       - name: Bootstrap vcpkg
         run: ./vcpkg/bootstrap-vcpkg.sh -disableMetrics
 
-      - name: Cache vcpkg installed packages
-        uses: actions/cache@v6
+      # Same cache as ci.yml; see its comment.
+      - name: Restore vcpkg packages
+        id: vcpkg-cache
+        uses: actions/cache/restore@v6
         with:
-          path: build/vcpkg_installed
-          key: vcpkg-installed-${{ runner.os }}-${{ hashFiles('vcpkg.json') }}
+          path: ~/.cache/vcpkg/archives
+          key: ci-vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json') }}-
           restore-keys: |
-            vcpkg-installed-${{ runner.os }}-
+            ci-vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json') }}-
 
       # Configure BEFORE CodeQL init, deliberately. CMake's configure step
       # is what actually triggers vcpkg manifest-mode install -- meaning
@@ -95,6 +97,22 @@ jobs:
           cmake -S . -B build -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE=vcpkg/scripts/buildsystems/vcpkg.cmake \
             -DCMAKE_BUILD_TYPE=Release
+
+      - name: Compute the vcpkg cache key
+        id: vcpkg-key
+        env:
+          PREFIX: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}
+        run: |
+          packages=$(cd ~/.cache/vcpkg/archives && find . -name '*.zip' | sort)
+          [ -n "$packages" ] || { echo "::error::vcpkg saved no packages"; exit 1; }
+          echo "key=$PREFIX$(sha256sum <<< "$packages" | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - name: Save vcpkg packages
+        if: steps.vcpkg-key.outputs.key != steps.vcpkg-cache.outputs.cache-matched-key
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/vcpkg/archives
+          key: ${{ steps.vcpkg-key.outputs.key }}
 
       # Same reasoning as the Configure step above, for a dependency vcpkg
       # doesn't own: llama.cpp/ggml (WIKI_ENABLE_LOCAL_EMBEDDINGS, ON by

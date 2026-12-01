@@ -61,21 +61,42 @@ jobs:
       # Building Drogon+OpenSSL+trantor+everything else from scratch is
       # NOT fast (README.md/docs/sbc-deployment.md both call this out for a
       # weak SBC; a GitHub-hosted runner is faster but still real minutes).
-      # Cache the installed tree keyed on vcpkg.json's own content so a
-      # dependency-only change invalidates it correctly.
-      - name: Cache vcpkg installed packages
-        uses: actions/cache@v6
+      # Cache vcpkg's package archives, not build/vcpkg_installed: when the
+      # runner's compiler changes, vcpkg rebuilds every installed package,
+      # and a saved cache never changes, so that would repeat on every run.
+      # The key therefore ends with a hash of the package names, which
+      # vcpkg derives from everything that affects a build (compiler
+      # included). Restore takes the newest match. codeql.yml shares it.
+      - name: Restore vcpkg packages
+        id: vcpkg-cache
+        uses: actions/cache/restore@v6
         with:
-          path: build/vcpkg_installed
-          key: vcpkg-installed-${{ runner.os }}-${{ hashFiles('vcpkg.json') }}
+          path: ~/.cache/vcpkg/archives
+          key: ci-vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json') }}-
           restore-keys: |
-            vcpkg-installed-${{ runner.os }}-
+            ci-vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json') }}-
 
       - name: Configure
         run: |
           cmake -S . -B build -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE=vcpkg/scripts/buildsystems/vcpkg.cmake \
             -DCMAKE_BUILD_TYPE=Release
+
+      - name: Compute the vcpkg cache key
+        id: vcpkg-key
+        env:
+          PREFIX: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}
+        run: |
+          packages=$(cd ~/.cache/vcpkg/archives && find . -name '*.zip' | sort)
+          [ -n "$packages" ] || { echo "::error::vcpkg saved no packages"; exit 1; }
+          echo "key=$PREFIX$(sha256sum <<< "$packages" | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - name: Save vcpkg packages
+        if: steps.vcpkg-key.outputs.key != steps.vcpkg-cache.outputs.cache-matched-key
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/vcpkg/archives
+          key: ${{ steps.vcpkg-key.outputs.key }}
 
       - name: Build
         run: cmake --build build -j"$(nproc)"
