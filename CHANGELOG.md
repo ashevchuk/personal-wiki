@@ -8,6 +8,8 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-01
+
 ### Changed
 
 - Filtering by a tag now includes its subtags: `lang` also finds documents
