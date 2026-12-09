@@ -163,6 +163,11 @@ QueryBlockResult QueryBlocks::runTasks(const std::string& filter,
 //                              the same way as everything else -- a
 //                              private document's own outgoing link
 //                              never counts for an anonymous caller).
+//   broken: true            -- only documents with at least one
+//                              [[wiki-link]] whose target is not a
+//                              document visible to this caller (missing,
+//                              in the trash, or private to an anonymous
+//                              caller). Combines with orphans.
 //   sort: title|updated|created|path   (default: title)
 //   order: asc|desc                    (default: desc for updated/
 //                                        created, asc for title/path)
@@ -249,6 +254,7 @@ QueryBlockResult QueryBlocks::parseAndRun(const std::string& raw, bool includePr
   bool orderExplicit = false;
   int limit = 20;
   bool orphansOnly = false;
+  bool brokenOnly = false;
   std::string searchText;
   std::string todosFilter;  // "" (unused), "open", "done", or "all"
   bool linksOnly = false;
@@ -293,6 +299,10 @@ QueryBlockResult QueryBlocks::parseAndRun(const std::string& raw, bool includePr
       const std::string v = toLower(value);
       if (v != "true" && v != "false") return {false, "orphans: must be 'true' or 'false'", {}};
       orphansOnly = (v == "true");
+    } else if (key == "broken") {
+      const std::string v = toLower(value);
+      if (v != "true" && v != "false") return {false, "broken: must be 'true' or 'false'", {}};
+      brokenOnly = (v == "true");
     } else if (key == "sort") {
       const std::string v = toLower(value);
       sortExplicit = true;
@@ -370,7 +380,7 @@ QueryBlockResult QueryBlocks::parseAndRun(const std::string& raw, bool includePr
     } else {
       return {false,
               "unknown key: " + key +
-                  " (expected one of: tag, type, folder, orphans, sort, order, limit, search, "
+                  " (expected one of: tag, type, folder, orphans, broken, sort, order, limit, search, "
                   "todos, links, tasks, header, columns)",
               {}};
     }
@@ -382,6 +392,7 @@ QueryBlockResult QueryBlocks::parseAndRun(const std::string& raw, bool includePr
       return {false, "tasks: results are always ordered by status and date -- sort/order can't be combined with tasks", {}};
     }
     if (orphansOnly) return {false, "tasks: can't be combined with orphans", {}};
+    if (brokenOnly) return {false, "tasks: can't be combined with broken", {}};
     if (!searchText.empty()) return {false, "tasks: can't be combined with search", {}};
     if (!todosFilter.empty()) return {false, "tasks: can't be combined with todos (different row shape)", {}};
     if (linksOnly) return {false, "tasks: can't be combined with links (different row shape)", {}};
@@ -404,6 +415,9 @@ QueryBlockResult QueryBlocks::parseAndRun(const std::string& raw, bool includePr
     }
     if (orphansOnly) {
       return {false, "search: can't be combined with orphans (no relevance concept for a pure backlink filter)", {}};
+    }
+    if (brokenOnly) {
+      return {false, "search: can't be combined with broken (no relevance concept for a pure link filter)", {}};
     }
     if (!todosFilter.empty()) {
       return {false, "search: can't be combined with todos (different row shape, per-checkbox not per-document)", {}};
@@ -453,6 +467,9 @@ QueryBlockResult QueryBlocks::parseAndRun(const std::string& raw, bool includePr
     }
     if (orphansOnly) {
       return {false, "todos: can't be combined with orphans", {}};
+    }
+    if (brokenOnly) {
+      return {false, "todos: can't be combined with broken", {}};
     }
     if (linksOnly) {
       return {false, "todos: can't be combined with links (different row shape)", {}};
@@ -534,6 +551,9 @@ QueryBlockResult QueryBlocks::parseAndRun(const std::string& raw, bool includePr
     }
     if (orphansOnly) {
       return {false, "links: can't be combined with orphans", {}};
+    }
+    if (brokenOnly) {
+      return {false, "links: can't be combined with broken", {}};
     }
 
     std::vector<std::string> whereClauses = {"(? = 1 OR d.visibility = 'public')"};
@@ -644,6 +664,18 @@ QueryBlockResult QueryBlocks::parseAndRun(const std::string& raw, bool includePr
         "NOT EXISTS (SELECT 1 FROM document_links dl "
         "JOIN documents src ON src.rowid_id = dl.source_rowid "
         "WHERE dl.target_path = d.path AND (? = 1 OR src.visibility = 'public'))");
+    binders.push_back([includePrivate](Statement& s, int idx) {
+      s.bind(idx, static_cast<int64_t>(includePrivate ? 1 : 0));
+    });
+  }
+
+  if (brokenOnly) {
+    // A target the caller can't see counts as missing, so an anonymous
+    // caller can't tell a private document from a nonexistent one.
+    whereClauses.push_back(
+        "EXISTS (SELECT 1 FROM document_links dl WHERE dl.source_rowid = d.rowid_id "
+        "AND NOT EXISTS (SELECT 1 FROM documents t WHERE t.path = dl.target_path "
+        "AND (? = 1 OR t.visibility = 'public')))");
     binders.push_back([includePrivate](Statement& s, int idx) {
       s.bind(idx, static_cast<int64_t>(includePrivate ? 1 : 0));
     });

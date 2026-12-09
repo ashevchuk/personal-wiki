@@ -249,8 +249,8 @@ Json::Value buildToolsList(bool writeEnabled, bool skillWriteEnabled) {
         "run_query",
         "Execute a wiki ```query fenced block (the live table the human "
         "sees on a page). Pass the block BODY only — the key: value lines "
-        "(type, tag, folder, search, sort, order, limit, orphans, todos, "
-        "links), not the surrounding ``` fences. Same whitelisted DSL as "
+        "(type, tag, folder, search, sort, order, limit, orphans, broken, "
+        "todos, links), not the surrounding ``` fences. Same whitelisted DSL as "
         "GET /api/query; never raw SQL.",
         props, {"query"}));
   }

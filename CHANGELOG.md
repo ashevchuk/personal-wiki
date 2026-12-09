@@ -8,6 +8,13 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+### Added
+
+- Query blocks: `broken: true` lists documents with a `[[wiki-link]]` to a
+  document that doesn't exist (for an anonymous visitor, a private one
+  counts as missing too). Combines with `orphans`; `run_query` over MCP
+  accepts it as well.
+
 ## [0.24.0] - 2026-12-01
 
 ### Changed

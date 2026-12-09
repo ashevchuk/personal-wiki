@@ -648,7 +648,7 @@ nlohmann::json AgentRuntime::toolSchemas(const std::string& kind) {
          "Execute a wiki ```query fenced block (the live table the "
          "human sees on a page). Pass the block BODY only — the "
          "key: value lines (type, tag, folder, search, sort, order, "
-         "limit, orphans, todos, links), not the surrounding ``` fences. "
+         "limit, orphans, broken, todos, links), not the surrounding ``` fences. "
          "Same whitelisted DSL as GET /api/query; never raw SQL. Use "
          "this any time the human asks about open tasks/todos across the "
          "vault (`todos: open`), embedded bookmarks/links (`links: "

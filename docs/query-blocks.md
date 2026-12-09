@@ -29,6 +29,7 @@ Save the document, view it, and the block becomes a real table: Title / Tags
 | `type` | Exact match against a document's front-matter `type` | `type: recipe` |
 | `folder` | Path **prefix** match — not a substring, and no wildcard needed. Moving the folder in the app rewrites this line | `folder: recipes/dinner/` |
 | `orphans` | `true` — only documents nothing links to via `[[wiki-link]]` (a mention inside code is not a link) | `orphans: true` |
+| `broken` | `true` — only documents with at least one `[[wiki-link]]` to a document that doesn't exist (a typo, a document in the trash, a file moved outside the app). For an anonymous visitor a link to a private document counts too. Combines with `orphans` | `broken: true` |
 | `sort` | One of `title`, `updated`, `created`, `path` (default: `title`) | `sort: updated` |
 | `order` | `asc` or `desc` — defaults to `desc` for `updated`/`created`, `asc` for `title`/`path` | `order: asc` |
 | `limit` | 1–100 (default: 20) | `limit: 10` |
@@ -63,7 +64,7 @@ document.
 `tag`, `type`, `folder`, and `limit` all still apply as filters on top of a
 `search:` query — for example, `search: beet` plus `type: recipe` plus
 `folder: recipes/` narrows a full-text match down to just the recipes
-folder. `sort`, `order`, and `orphans`, however, have no meaning once
+folder. `sort`, `order`, `orphans`, and `broken`, however, have no meaning once
 results are relevance-ranked — combining any of them with `search:` is a
 parse error rather than one silently overriding the other:
 
@@ -89,8 +90,8 @@ search: beet soup
 `todos:` finds GFM task-list lines (`- [ ] buy milk` / `- [x] pay rent`) —
 each row is one CHECKBOX, not one document, so a single document with three
 open tasks contributes three rows. `tag`, `type`, `folder`, and `limit`
-still filter which DOCUMENT an item has to belong to; `sort`, `order`, and
-`orphans` have no meaning against individual checkbox lines (results are
+still filter which DOCUMENT an item has to belong to; `sort`, `order`,
+`orphans`, and `broken` have no meaning against individual checkbox lines (results are
 always ordered by document path, then the item's own position in it) and
 are a parse error when combined, same discipline as `search:` above.
 
@@ -120,7 +121,7 @@ missed. A done task shows the date it was closed.
 Rows are always ordered the same way: overdue first, then open by date
 (tasks without a date last), then done, most recently closed first. `tag`,
 `folder`, and `limit` filter as usual. `type` is implied, and `type`,
-`sort`, `order`, `orphans`, `search`, `todos`, and `links` are a parse error
+`sort`, `order`, `orphans`, `broken`, `search`, `todos`, and `links` are a parse error
 when combined with `tasks`.
 
 ````
@@ -180,6 +181,13 @@ limit: 5
 ```query
 orphans: true
 sort: title
+```
+````
+
+**Documents with a link to a missing document:**
+````
+```query
+broken: true
 ```
 ````
 

@@ -280,6 +280,92 @@ TEST_CASE("QueryBlocks: orphans finds documents with zero VISIBLE incoming "
   REQUIRE(!hasPath(adminOrphans.rows, "linked.md"));  // admin sees the private link
 }
 
+TEST_CASE("QueryBlocks: broken finds documents linking to a document the caller can't see",
+          "[QueryBlocks]") {
+  TempDb db;
+  Database database(db.path());
+  database.migrate();
+  IndexUpdater updater(database);
+
+  updater.upsertOne(makeEntry("target.md", "public", {}));
+  updater.upsertOne(makeEntry("secret.md", "private", {}));
+  updater.upsertOne(makeEntry("trashed.md", "public", {}));
+  updater.upsertOne(
+      makeEntry("to-missing.md", "public", {}, "", "2026-01-01T00:00:00Z", "[[target]] [[nowhere]]"));
+  updater.upsertOne(makeEntry("to-existing.md", "public", {}, "", "2026-01-01T00:00:00Z",
+                               "[[target]] [[target.md|label]]"));
+  updater.upsertOne(
+      makeEntry("to-private.md", "public", {}, "", "2026-01-01T00:00:00Z", "[[secret]]"));
+  updater.upsertOne(
+      makeEntry("to-trashed.md", "public", {}, "", "2026-01-01T00:00:00Z", "[[trashed]]"));
+  updater.upsertOne(
+      makeEntry("in-code.md", "public", {}, "", "2026-01-01T00:00:00Z", "`[[nowhere]]`"));
+  updater.removeOne("trashed.md");
+
+  FtsSearch fts(database);
+  QueryBlocks qb(database, fts);
+
+  auto anon = qb.parseAndRun("broken: true", false);
+  REQUIRE(anon.ok);
+  REQUIRE(hasPath(anon.rows, "to-missing.md"));
+  REQUIRE(hasPath(anon.rows, "to-trashed.md"));
+  REQUIRE(hasPath(anon.rows, "to-private.md"));  // private target looks missing to anon
+  REQUIRE_FALSE(hasPath(anon.rows, "to-existing.md"));
+  REQUIRE_FALSE(hasPath(anon.rows, "in-code.md"));
+  REQUIRE(anon.rows.size() == 3);
+
+  auto admin = qb.parseAndRun("broken: true", true);
+  REQUIRE(admin.ok);
+  REQUIRE(hasPath(admin.rows, "to-missing.md"));
+  REQUIRE(hasPath(admin.rows, "to-trashed.md"));
+  REQUIRE_FALSE(hasPath(admin.rows, "to-private.md"));
+  REQUIRE(admin.rows.size() == 2);
+
+  auto off = qb.parseAndRun("broken: false", true);
+  REQUIRE(off.ok);
+  REQUIRE(hasPath(off.rows, "to-existing.md"));
+
+  // A missing target that gets created stops counting.
+  updater.upsertOne(makeEntry("nowhere.md", "public", {}));
+  REQUIRE_FALSE(hasPath(qb.parseAndRun("broken: true", true).rows, "to-missing.md"));
+}
+
+TEST_CASE("QueryBlocks: broken combines with orphans and folder", "[QueryBlocks]") {
+  TempDb db;
+  Database database(db.path());
+  database.migrate();
+  IndexUpdater updater(database);
+
+  updater.upsertOne(
+      makeEntry("a/lonely.md", "public", {}, "", "2026-01-01T00:00:00Z", "[[missing]]"));
+  updater.upsertOne(
+      makeEntry("a/linked.md", "public", {}, "", "2026-01-01T00:00:00Z", "[[missing]]"));
+  updater.upsertOne(
+      makeEntry("b/other.md", "public", {}, "", "2026-01-01T00:00:00Z", "[[a/linked]] [[gone]]"));
+
+  FtsSearch fts(database);
+  QueryBlocks qb(database, fts);
+
+  auto both = qb.parseAndRun("broken: true\norphans: true\nfolder: a/", true);
+  REQUIRE(both.ok);
+  REQUIRE(both.rows.size() == 1);
+  REQUIRE(both.rows[0].path == "a/lonely.md");
+}
+
+TEST_CASE("QueryBlocks: broken rejects bad values and other row shapes", "[QueryBlocks]") {
+  TempDb db;
+  Database database(db.path());
+  database.migrate();
+  FtsSearch fts(database);
+  QueryBlocks qb(database, fts);
+  REQUIRE_FALSE(qb.parseAndRun("broken: yes", true).ok);
+  REQUIRE_FALSE(qb.parseAndRun("broken: true\nsearch: x", true).ok);
+  REQUIRE_FALSE(qb.parseAndRun("broken: true\ntodos: open", true).ok);
+  REQUIRE_FALSE(qb.parseAndRun("broken: true\nlinks: true", true).ok);
+  REQUIRE_FALSE(qb.parseAndRun("broken: true\ntasks: open", true).ok);
+  REQUIRE_FALSE(qb.parseAndRun("broken: true\nbroken: false", true).ok);
+}
+
 TEST_CASE("QueryBlocks: todos lists GFM task-list items, one row per checkbox, "
           "gated by the OWNING document's visibility",
           "[QueryBlocks]") {

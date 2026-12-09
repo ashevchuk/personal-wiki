@@ -81,7 +81,7 @@ first MCP client connection.
   means the default, a negative `offset` means 0.
 - **run_query**(query) — executes a ` ```query ` fenced block's body
   (the `key: value` DSL — `type`, `tag`, `folder`, `search`, `sort`,
-  `order`, `limit`, `orphans`, `todos`, `links`, `tasks`; see
+  `order`, `limit`, `orphans`, `broken`, `todos`, `links`, `tasks`; see
   [`docs/query-blocks.md`](query-blocks.md) for the full grammar). Pass
   just the block body, not the surrounding ` ``` ` fences. Same engine as
   `GET /api/query` and the Draft/Chat `run_query_block` tool. A typo in a
