@@ -8,6 +8,8 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-09
+
 ### Added
 
 - Query blocks: `broken: true` lists documents with a `[[wiki-link]]` to a
