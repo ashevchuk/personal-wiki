@@ -1183,7 +1183,7 @@ void runServer(const std::string& serverName, const std::string& serverVersion,
               "Execute a wiki ```query fenced block (the live table the "
               "human sees on a page). Pass the block BODY only — the "
               "key: value lines (type, tag, folder, search, sort, order, "
-              "limit, orphans, broken, todos, links), not the surrounding ``` "
+              "limit, orphans, broken, todos, links, tasks), not the surrounding ``` "
               "fences. Same whitelisted DSL as GET /api/query and the "
               "Draft/Chat agent's run_query_block; never raw SQL.")
           .with_string_param("query", "Query-block body, one key: value per line", true)
