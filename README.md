@@ -10,6 +10,33 @@ public/private visibility per document.
 One C++ binary, no database server. Runs on a Raspberry Pi or any other
 ARM/x86_64 Linux machine.
 
+## What you can use it for
+
+- **One memory for you and your agent.** You edit notes in the browser; an
+  MCP client such as Claude Code searches, reads and writes the same files.
+  What you write is context for the agent's next session; what the agent
+  writes is a page you can open, correct and restore from history.
+- **Instructions for agents.** A `type: skill` page is served to Claude
+  Code as an Agent Skill; you edit it like any other page.
+- **A public site and private notes in one vault.** Per-document
+  visibility; a private page is a `404` to anonymous visitors.
+- **Tasks and a calendar.** Due dates, recurring tasks, an overdue list,
+  and tasks an agent can create and close.
+- **Dashboards.** Live ` ```query ` tables: overdue tasks, open
+  checkboxes, recent changes, links to missing pages.
+- **Technical notes.** Mermaid, circuit simulations, KaTeX, highlighted
+  code, nested tags.
+- **Bookmarks.** One page per link, or every link in every note collected
+  into one table.
+- **Saving text from anywhere.** `POST /mcp/agent` turns a line of text
+  into a new note or task through your configured LLM.
+- **Questions about your notes.** A Chat panel with read-only vault access,
+  and optional semantic search.
+- **Self-hosting on small hardware.** Static ARM and x86_64 binaries, the
+  vault is a plain directory, scheduled backups.
+
+Setup for each: [`docs/use-cases.md`](docs/use-cases.md).
+
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 ![C++20](https://img.shields.io/badge/C%2B%2B-20-blue)
 ![Drogon](https://img.shields.io/badge/framework-Drogon-orange)
@@ -169,6 +196,7 @@ For network access, enable Remote MCP on the Account page. Details:
 
 | | |
 |---|---|
+| [Use cases](docs/use-cases.md) | What to turn on for each way of using the wiki, with blocks to copy |
 | [Demo documents](docs/demo.md) | Working samples of every block, links, queries, events and tasks, and how to write them |
 | [Behavior and limits](docs/behavior.md) | Soft delete, visibility, attachments, what MCP can touch |
 | [Deployment](docs/sbc-deployment.md) | Release binaries, native and cross builds, systemd, TLS, reverse proxy, backup |
