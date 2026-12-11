@@ -114,6 +114,12 @@ AppConfig AppConfig::load(const std::string& path) {
     cfg.llmApiKeyEnv = (*llm)["api_key_env"].value_or(cfg.llmApiKeyEnv);
     cfg.llmApiBase = (*llm)["api_base"].value_or(cfg.llmApiBase);
     cfg.llmModel = (*llm)["model"].value_or(cfg.llmModel);
+    cfg.llmApi = (*llm)["api"].value_or(cfg.llmApi);
+    if (cfg.llmApi != "auto" && cfg.llmApi != "chat_completions" && cfg.llmApi != "responses") {
+      throw std::runtime_error("llm.api must be \"auto\", \"chat_completions\" or "
+                               "\"responses\" (got \"" + cfg.llmApi + "\")");
+    }
+    cfg.llmReasoningEffort = (*llm)["reasoning_effort"].value_or(cfg.llmReasoningEffort);
     cfg.llmSystemPrompt = (*llm)["system_prompt"].value_or(cfg.llmSystemPrompt);
     cfg.llmChatSystemPrompt =
         (*llm)["chat_system_prompt"].value_or(cfg.llmChatSystemPrompt);

@@ -1,7 +1,8 @@
 # Draft and Chat agents
 
 The edit page can show a **Draft** button that talks to an
-OpenAI-compatible chat API. `wiki-server` is the HTTP *client* here — the
+OpenAI-style chat API (Chat Completions or Responses). `wiki-server` is
+the HTTP *client* here — the
 model itself never sees MCP (neither the stdio `wiki-mcp` nor
 `POST /mcp`). Tools called during the chat request run in-process against
 the vault, and `propose_draft` only fills the editor — **Save** is still
@@ -26,14 +27,25 @@ provider = "cloud"                          # "none" | "cloud"
 api_key_env = "ANTHROPIC_API_KEY"           # NAME of an env var, not the key
 api_base = "https://api.anthropic.com/v1"   # OpenAI itself: https://api.openai.com/v1
 model = "claude-sonnet-4-6"
+# api = "auto"                              # "auto" | "chat_completions" | "responses"
+# reasoning_effort = "low"                  # optional; sent only when set
 # system_prompt = """ ... """               # optional full replacement
 # chat_system_prompt = """ ... """          # optional; Chat panel only
 ```
 
-- `api_base` is an absolute `http(s)` URL. The client POSTs to
-  `{api_base}/chat/completions`. Anthropic's OpenAI-compatible layer is
+- `api_base` is an absolute `http(s)` URL, including the version prefix
+  (usually `/v1`). Anthropic's OpenAI-compatible layer is
   `https://api.anthropic.com/v1`; OpenAI itself is
   `https://api.openai.com/v1`.
+- `api` picks the request format; see [Choosing the API](#choosing-the-api).
+  Any other value stops `wiki-server` at startup.
+- `reasoning_effort`, if set, is passed to the provider as is: as
+  `reasoning.effort` on Responses and as `reasoning_effort` on Chat
+  Completions. Accepted values depend on the provider and model (OpenAI
+  uses `none`, `minimal`, `low`, `medium`, `high`, `xhigh` on various
+  models); an unsupported value comes back as the provider's error. With it
+  set, Chat Completions requests leave out `temperature`, which reasoning
+  models reject.
 - `api_key_env` can be left empty, for a local proxy that doesn't
   authenticate. If a name *is* set, that environment variable must exist
   at startup, or `wiki-server` refuses to start — the same fail-loudly
@@ -46,6 +58,70 @@ model = "claude-sonnet-4-6"
   from `system_prompt`. Leaving it empty keeps the compiled Chat default.
 
 Restart `wiki-server` after changing any of this.
+
+## Choosing the API
+
+| `api` | Requests go to | Fallback |
+|---|---|---|
+| `"auto"` (default) | `{api_base}/chat/completions` first | to `{api_base}/responses`, see below |
+| `"chat_completions"` | `{api_base}/chat/completions` | none |
+| `"responses"` | `{api_base}/responses` | none |
+
+With `"auto"`, the first request goes to Chat Completions. The client
+switches to Responses only when the answer says that endpoint is not
+available: HTTP 404 that does not mention a model, 405 or 501, or a 4xx
+whose error text names Chat Completions together with "disabled", "not
+supported", "unsupported", "not allowed", "not available", "not enabled"
+or "only supported". A bad key (401), a rate limit (429), an unknown model,
+a bad parameter or a server error is shown as it is, without trying the
+other API. The same rule applies in the other direction once Responses has
+been chosen.
+
+The API that worked is kept until `wiki-server` restarts and written to the
+log once:
+
+```
+llm: using the Responses API (POST /v1/responses) because POST /v1/chat/completions: HTTP 400 (...): ...
+```
+
+The Draft/Chat panels and `POST /mcp/agent` each keep their own choice, so
+the line can appear twice; the `/mcp/agent` one is prefixed with
+`/mcp/agent: `. Set `api` explicitly to skip the probe, or when a provider
+reports a missing endpoint in a way the rule above doesn't recognize.
+
+On Responses the request carries:
+
+- system prompts as `instructions`, the conversation as `input` items
+  (tool calls as `function_call`, tool results as `function_call_output`);
+- the full history on every turn, with `store: false` and no
+  `previous_response_id`, so nothing is kept on the provider's side;
+- function tools with `strict: false` (Responses makes them strict by
+  default, and the wiki's tool schemas have optional parameters);
+- `max_output_tokens: 8192`, no `temperature`.
+
+Reasoning items the model returns are not sent back on the next turn; the
+model reasons again from the visible history.
+
+A Chat Completions request that fails with a 4xx is retried once without
+streaming, unless the error says the endpoint is not available. A Responses request is retried without streaming only when the
+error says streaming is not supported.
+
+### Errors
+
+When a request fails, the Chat or Draft panel shows the error and
+`wiki-server` logs it at `warn` as `llm request failed: ...`. The message
+names the request, the HTTP status, the provider's error code and the start
+of its message, never the API key. When `"auto"` tried both APIs, the
+message contains both answers:
+
+```
+POST /v1/chat/completions: HTTP 400 (...): ...; then POST /v1/responses: HTTP 401 (invalid_api_key): ...
+```
+
+If neither endpoint exists, it starts with `neither Chat Completions nor
+Responses is available at llm.api_base`. `POST /mcp/agent` returns only
+`502 agent request failed` to its caller; the full text goes to the server
+log and `mcp_audit_log`.
 
 ## What the model can do
 

@@ -8,6 +8,9 @@ add_executable(unit_tests
   unit/RemoteAgentRuntimeTest.cpp
   unit/AgentChatStoreTest.cpp
   unit/ChatStreamParserTest.cpp
+  unit/ResponsesStreamParserTest.cpp
+  unit/ChatRequestsTest.cpp
+  unit/ChatApiTest.cpp
   unit/PasswordHasherTest.cpp
   unit/RateLimiterTest.cpp
   unit/DocumentServiceTest.cpp
@@ -61,7 +64,12 @@ add_executable(unit_tests
   # test binary rather than standing up a whole second library.
   unit/CertWatcherTest.cpp
   ${CMAKE_SOURCE_DIR}/src/server/CertWatcher.cpp
+  # CloudChatClient is wiki-server-only for the same reason; its test runs
+  # it against an in-process fake provider built on the same httplib.h.
+  unit/CloudChatClientTest.cpp
+  ${CMAKE_SOURCE_DIR}/src/llm/CloudChatClient.cpp
 )
+target_include_directories(unit_tests PRIVATE ${cpp_mcp_SOURCE_DIR}/common)
 if(WIKI_ENABLE_LOCAL_EMBEDDINGS OR WIKI_ENABLE_CLOUD_EMBEDDINGS)
   # EmbeddingIndexer/EmbeddingsRuntimeConfig only exist in wikicore when
   # sqlite-vec was linked in (see root CMakeLists.txt's "sqlite-vec"
@@ -73,7 +81,7 @@ if(WIKI_ENABLE_LOCAL_EMBEDDINGS OR WIKI_ENABLE_CLOUD_EMBEDDINGS)
   )
 endif()
 
-target_link_libraries(unit_tests PRIVATE wikicore Catch2::Catch2WithMain OpenSSL::Crypto)
+target_link_libraries(unit_tests PRIVATE wikicore Catch2::Catch2WithMain OpenSSL::SSL OpenSSL::Crypto)
 
 add_test(NAME unit_tests COMMAND unit_tests)
 
@@ -189,6 +197,16 @@ if(TARGET wiki-server)
             $<TARGET_FILE:wiki-mcp>
   )
   set_tests_properties(startup_errors PROPERTIES TIMEOUT 60)
+
+  # [llm] API selection (auto / chat_completions / responses) against a
+  # real wiki-server and a fake provider: Chat, Draft and /mcp/agent,
+  # panel errors and server log lines.
+  add_test(
+    NAME llm_api_e2e
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/integration/llm_api_e2e.py
+            $<TARGET_FILE:wiki-server>
+  )
+  set_tests_properties(llm_api_e2e PROPERTIES TIMEOUT 300)
 
   add_test(
     NAME tls_e2e

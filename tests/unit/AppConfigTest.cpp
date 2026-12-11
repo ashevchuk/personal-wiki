@@ -1,6 +1,7 @@
 #include "config/AppConfig.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <filesystem>
 #include <fstream>
@@ -230,6 +231,28 @@ TEST_CASE("AppConfig::load: llm cloud knobs are read as names, not env values",
   REQUIRE(cfg.llmModel == "claude-sonnet-4-6");
   REQUIRE(cfg.llmSystemPrompt.empty());
   REQUIRE(cfg.llmChatSystemPrompt.empty());
+}
+
+TEST_CASE("AppConfig::load: llm.api defaults to auto and accepts both APIs",
+          "[AppConfig]") {
+  TempConfigFile unset("[llm]\nprovider = \"cloud\"\n");
+  const AppConfig defaults = AppConfig::load(unset.path().string());
+  REQUIRE(defaults.llmApi == "auto");
+  REQUIRE(defaults.llmReasoningEffort.empty());
+
+  for (const char* api : {"auto", "chat_completions", "responses"}) {
+    TempConfigFile file(std::string("[llm]\napi = \"") + api + "\"\n");
+    REQUIRE(AppConfig::load(file.path().string()).llmApi == api);
+  }
+
+  TempConfigFile effort("[llm]\napi = \"responses\"\nreasoning_effort = \"low\"\n");
+  REQUIRE(AppConfig::load(effort.path().string()).llmReasoningEffort == "low");
+}
+
+TEST_CASE("AppConfig::load: an unknown llm.api value fails startup", "[AppConfig]") {
+  TempConfigFile file("[llm]\napi = \"completions\"\n");
+  REQUIRE_THROWS_WITH(AppConfig::load(file.path().string()),
+                      Catch::Matchers::ContainsSubstring("llm.api must be"));
 }
 
 TEST_CASE("AppConfig::load: llm.system_prompt is optional and read verbatim",

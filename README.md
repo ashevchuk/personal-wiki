@@ -82,8 +82,9 @@ browser:
   filtering by `lang` includes it.
 - Toast UI Editor (WYSIWYG and markdown), drag-and-drop uploads, document
   history with diff and restore.
-- Optional **Draft** and **Chat** agents backed by an OpenAI-compatible
-  API. [`docs/llm.md`](docs/llm.md)
+- Optional **Draft** and **Chat** agents backed by an OpenAI-style API
+  (Chat Completions or Responses, picked automatically).
+  [`docs/llm.md`](docs/llm.md)
 - Rendered blocks: ` ```mermaid `, ` ```circuit `, ` ```latex `/` ```math `
   (KaTeX), syntax highlighting (Prism), `![youtube](url)` embeds.
   [`docs/demo.md`](docs/demo.md)

@@ -31,7 +31,7 @@ struct ChatCompletion {
 using ChatDeltaFn = std::function<void(std::string_view)>;
 
 // Outbound chat with tool-calling. Implemented by CloudChatClient
-// (OpenAI-compatible POST {api_base}/chat/completions). The wiki is the
+// (POST {api_base}/chat/completions or {api_base}/responses). The wiki is the
 // HTTP *client* here — the cloud model never sees MCP, stdio or
 // POST /mcp. Tools in the request are ordinary function schemas; this
 // process executes them against the vault and sends the results back.

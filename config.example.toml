@@ -158,8 +158,9 @@ write_access = false
 # semantic_top_k = 5
 
 [llm]
-# Editor Draft panel and sidebar Chat — wiki-server calls an OpenAI-compatible
-# POST {api_base}/chat/completions as an HTTP *client*. The model never
+# Editor Draft panel and sidebar Chat — wiki-server calls an OpenAI-style
+# POST {api_base}/chat/completions or {api_base}/responses as an HTTP
+# *client*. The model never
 # sees MCP (stdio wiki-mcp or POST /mcp); tools in that request are
 # executed here against the vault, and propose_draft only fills the
 # editor. Leave this section out, or provider = "none", for no Draft
@@ -175,6 +176,17 @@ write_access = false
 # api_key_env = "ANTHROPIC_API_KEY"
 # api_base = "https://api.anthropic.com/v1"
 # model = "claude-sonnet-4-6"
+#
+# Request format: "auto" (default) tries Chat Completions and switches to
+# the Responses API only when the provider says Chat Completions is not
+# available; the choice is logged and kept until restart.
+# "chat_completions" or "responses" use one API and never switch.
+# api = "auto"
+#
+# Optional. Passed to the provider as is (reasoning.effort on Responses,
+# reasoning_effort on Chat Completions); values depend on the provider and
+# model. Leave unset for models without reasoning.
+# reasoning_effort = "low"
 #
 # Optional. Replaces the compiled Draft agent system prompt when set to
 # a non-empty string. Omit the key, comment it out, or leave it empty

@@ -188,13 +188,17 @@ struct AppConfig {
 
   // [llm] — outbound chat for the editor's Draft panel and the sidebar
   // Chat panel. "none" (default) hides both. "cloud" is an
-  // OpenAI-compatible POST {api_base}/chat/completions. The wiki is the
-  // HTTP client; the model is never given MCP. Key is the NAME of an env
-  // var, same discipline as embeddings.api_key_env.
+  // OpenAI-style POST {api_base}/chat/completions or {api_base}/responses.
+  // The wiki is the HTTP client; the model is never given MCP. Key is the
+  // NAME of an env var, same discipline as embeddings.api_key_env.
   std::string llmProvider = "none";
   std::string llmApiKeyEnv;
   std::string llmApiBase;
   std::string llmModel;
+  // "auto" | "chat_completions" | "responses"; validated in load().
+  std::string llmApi = "auto";
+  // Sent as-is when non-empty; providers differ in the values they take.
+  std::string llmReasoningEffort;
   // Optional override of the compiled Draft agent system prompt. Empty
   // (unset, commented out, or whitespace-only) keeps the hardcoded
   // default in AgentRuntime.

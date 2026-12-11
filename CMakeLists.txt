@@ -132,6 +132,9 @@ add_library(wikicore STATIC
   src/llm/AgentRuntime.cpp
   src/llm/RemoteAgentRuntime.cpp
   src/llm/ChatStreamParser.cpp
+  src/llm/ResponsesStreamParser.cpp
+  src/llm/ChatRequests.cpp
+  src/llm/ChatApi.cpp
 )
 target_include_directories(wikicore PUBLIC src)
 set(WIKI_VERSION_HEADER "${CMAKE_CURRENT_BINARY_DIR}/generated/WikiVersion.h")

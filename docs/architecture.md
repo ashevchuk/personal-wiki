@@ -436,6 +436,13 @@ Optional, enabled by `[llm]` ([`llm.md`](llm.md)).
 | State | Sessions persisted in `agent_chats` | Stateless, one turn |
 | Chat client | Shared, single-flight, cancellable | Its own instance |
 
+`CloudChatClient` builds requests in Chat Completions or Responses format
+(`llm/ChatRequests`) and reads the stream with `ChatStreamParser` or
+`ResponsesStreamParser`. With `api = "auto"` it falls back from one API to
+the other only on an answer `llm/ChatApi`'s `endpointUnsupported` accepts,
+and keeps the API that worked per instance. Failures reach `main.cpp`'s log
+through a callback; `libwikicore` has no logger of its own.
+
 ## Semantic search (embeddings)
 
 Optional at build time and at runtime ([`embeddings.md`](embeddings.md)).

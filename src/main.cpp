@@ -295,7 +295,7 @@ static int runWikiServer(int argc, char** argv) {
   wikicore::index::McpAuditLog mcpAuditLog(db);
   wikicore::index::AgentChatStore agentChatStore(db);
 
-  // Draft agent: wiki-server is the OpenAI-compatible HTTP *client*.
+  // Draft agent: wiki-server is the OpenAI-style HTTP *client*.
   // Claude/OpenAI never speak MCP — tools in the chat request are
   // executed here against FtsSearch/DocumentService. provider="none"
   // (default) skips construction; a misconfigured "cloud" fails startup
@@ -314,10 +314,25 @@ static int runWikiServer(int argc, char** argv) {
     // registerRemoteAgentRoutes() answers 503 instead of running the loop
   } else if (cfg.llmProvider == "cloud") {
     try {
-      chatClient = std::make_unique<wikicore::llm::CloudChatClient>(
-          cfg.llmApiKeyEnv, cfg.llmApiBase, cfg.llmModel);
-      remoteAgentChatClient = std::make_unique<wikicore::llm::CloudChatClient>(
-          cfg.llmApiKeyEnv, cfg.llmApiBase, cfg.llmModel);
+      auto chatOptions = [&](const std::string& logPrefix) {
+        wikicore::llm::CloudChatOptions options;
+        options.apiKeyEnv = cfg.llmApiKeyEnv;
+        options.apiBase = cfg.llmApiBase;
+        options.model = cfg.llmModel;
+        options.api = cfg.llmApi;
+        options.reasoningEffort = cfg.llmReasoningEffort;
+        options.log = [logPrefix](wikicore::llm::ChatLogLevel level, const std::string& message) {
+          if (level == wikicore::llm::ChatLogLevel::Warning) {
+            LOG_WARN << logPrefix << message;
+          } else {
+            LOG_INFO << logPrefix << message;
+          }
+        };
+        return options;
+      };
+      chatClient = std::make_unique<wikicore::llm::CloudChatClient>(chatOptions(""));
+      remoteAgentChatClient =
+          std::make_unique<wikicore::llm::CloudChatClient>(chatOptions("/mcp/agent: "));
     } catch (const std::exception& e) {
       LOG_ERROR << "failed to initialize llm.provider = \"cloud\": " << e.what();
       return 1;

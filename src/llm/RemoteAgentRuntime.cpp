@@ -193,7 +193,7 @@ RemoteAgentTurn RemoteAgentRuntime::run(const std::vector<ChatMessage>& history,
   // Everything below can throw only from chat_.complete() itself (the
   // individual tool branches below catch their own exceptions and never
   // rethrow) -- a network error or a non-200 from the configured LLM
-  // provider, whose message embeds that provider's own raw error body
+  // provider, whose message embeds that provider's own error text
   // (CloudChatClient.cpp). That text is useful for the admin, worthless
   // and a minor backend-detail leak to the remote caller, so it goes to
   // mcp_audit_log here and ONLY a generic message crosses back out to

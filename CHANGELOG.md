@@ -8,6 +8,23 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+### Added
+
+- `[llm]` can use the OpenAI Responses API. New `api` setting: `"auto"`
+  (default) uses Chat Completions and switches to Responses only when the
+  provider answers that Chat Completions is not available; the choice is
+  logged and kept until restart. `"chat_completions"` and `"responses"`
+  use one API only. An unknown value stops startup.
+- `[llm] reasoning_effort`, passed to the provider when set. With it set,
+  Chat Completions requests no longer send `temperature`.
+
+### Changed
+
+- A failed LLM request is logged at `warn` (`llm request failed: ...`).
+  The Chat and Draft panels show a shorter error: request, HTTP status,
+  provider error code and message instead of the raw response body; with
+  `api = "auto"` it includes the answers from both APIs.
+
 ## [0.25.0] - 2026-12-09
 
 ### Added
