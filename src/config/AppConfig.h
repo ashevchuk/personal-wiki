@@ -199,6 +199,8 @@ struct AppConfig {
   std::string llmApi = "auto";
   // Sent as-is when non-empty; providers differ in the values they take.
   std::string llmReasoningEffort;
+  // User-Agent for LLM requests; empty sends none.
+  std::string llmUserAgent;
   // Optional override of the compiled Draft agent system prompt. Empty
   // (unset, commented out, or whitespace-only) keeps the hardcoded
   // default in AgentRuntime.

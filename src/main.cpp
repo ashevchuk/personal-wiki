@@ -321,6 +321,7 @@ static int runWikiServer(int argc, char** argv) {
         options.model = cfg.llmModel;
         options.api = cfg.llmApi;
         options.reasoningEffort = cfg.llmReasoningEffort;
+        options.userAgent = cfg.llmUserAgent;
         options.log = [logPrefix](wikicore::llm::ChatLogLevel level, const std::string& message) {
           if (level == wikicore::llm::ChatLogLevel::Warning) {
             LOG_WARN << logPrefix << message;

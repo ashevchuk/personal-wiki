@@ -91,6 +91,7 @@ bool isClientError(int status) { return status >= 400 && status < 500; }
 
 CloudChatClient::CloudChatClient(CloudChatOptions options)
     : reasoningEffort_(std::move(options.reasoningEffort)),
+      userAgent_(std::move(options.userAgent)),
       fixedApi_(parseApiSetting(options.api)),
       log_(std::move(options.log)) {
   if (!options.apiKeyEnv.empty()) {
@@ -246,6 +247,7 @@ ChatCompletion CloudChatClient::send(ChatApi api, bool stream,
   req.path = pathPrefix_ + chatApiPath(api);
   req.body = body.dump();
   req.set_header("Content-Type", "application/json");
+  if (!userAgent_.empty()) req.set_header("User-Agent", userAgent_);
   if (stream) req.set_header("Accept", "text/event-stream");
   req.response_handler = [&](const httplib::Response& res) {
     status = res.status;

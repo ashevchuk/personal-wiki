@@ -28,6 +28,7 @@ constexpr const char* kResponsesPath = "/v1/responses";
 struct Recorded {
   std::string path;
   nlohmann::json body;
+  std::string userAgent;
 };
 
 // An OpenAI-style provider on 127.0.0.1. `reply` decides each answer from
@@ -43,7 +44,8 @@ class FakeProvider {
                    const auto body = nlohmann::json::parse(req.body);
                    {
                      std::lock_guard<std::mutex> lock(mu_);
-                     requests_.push_back(Recorded{req.path, body});
+                     requests_.push_back(
+                         Recorded{req.path, body, req.get_header_value("User-Agent")});
                    }
                    reply_(req.path, body, res);
                  });
@@ -426,6 +428,31 @@ TEST_CASE("CloudChatClient: an unreachable provider is reported and logged",
   REQUIRE_THROWS_WITH(client.complete(conversation(), {}, {}),
                       ContainsSubstring("POST /v1/chat/completions: HTTP request failed"));
   REQUIRE(h.count(ChatLogLevel::Warning, "HTTP request failed") == 1);
+}
+
+TEST_CASE("CloudChatClient: user_agent replaces the default User-Agent on both APIs",
+          "[CloudChatClient]") {
+  FakeProvider provider([](const std::string& path, const nlohmann::json&, httplib::Response& res) {
+    if (path == kChatPath) chatDisabled(res);
+    else responsesStream(res, "ok");
+  });
+  Harness h;
+  CloudChatOptions options;
+  options.apiBase = provider.apiBase();
+  options.userAgent = "example-client/1.0";
+  CloudChatClient client(std::move(options));
+  REQUIRE(client.complete(conversation(), {}, {}).content == "ok");
+  const auto requests = provider.requests();
+  REQUIRE(requests.size() == 2);
+  for (const auto& r : requests) REQUIRE(r.userAgent == "example-client/1.0");
+
+  FakeProvider plain([](const std::string&, const nlohmann::json&, httplib::Response& res) {
+    chatStream(res, "ok");
+  });
+  h.client(plain, "auto")->complete(conversation(), {}, {});
+  // httplib adds its own User-Agent only to requests without a
+  // content receiver; these always have one, so none is sent by default.
+  REQUIRE(plain.requests().at(0).userAgent.empty());
 }
 
 TEST_CASE("CloudChatClient: an unknown api value is refused", "[CloudChatClient]") {

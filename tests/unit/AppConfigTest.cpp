@@ -249,6 +249,16 @@ TEST_CASE("AppConfig::load: llm.api defaults to auto and accepts both APIs",
   REQUIRE(AppConfig::load(effort.path().string()).llmReasoningEffort == "low");
 }
 
+TEST_CASE("AppConfig::load: llm.user_agent is optional and single-line", "[AppConfig]") {
+  TempConfigFile unset("[llm]\nprovider = \"cloud\"\n");
+  REQUIRE(AppConfig::load(unset.path().string()).llmUserAgent.empty());
+  TempConfigFile set("[llm]\nuser_agent = \"example-client/1.0\"\n");
+  REQUIRE(AppConfig::load(set.path().string()).llmUserAgent == "example-client/1.0");
+  TempConfigFile twoLines("[llm]\nuser_agent = \"a\\r\\nX-Injected: 1\"\n");
+  REQUIRE_THROWS_WITH(AppConfig::load(twoLines.path().string()),
+                      Catch::Matchers::ContainsSubstring("llm.user_agent"));
+}
+
 TEST_CASE("AppConfig::load: an unknown llm.api value fails startup", "[AppConfig]") {
   TempConfigFile file("[llm]\napi = \"completions\"\n");
   REQUIRE_THROWS_WITH(AppConfig::load(file.path().string()),

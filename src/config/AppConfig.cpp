@@ -120,6 +120,10 @@ AppConfig AppConfig::load(const std::string& path) {
                                "\"responses\" (got \"" + cfg.llmApi + "\")");
     }
     cfg.llmReasoningEffort = (*llm)["reasoning_effort"].value_or(cfg.llmReasoningEffort);
+    cfg.llmUserAgent = (*llm)["user_agent"].value_or(cfg.llmUserAgent);
+    if (cfg.llmUserAgent.find_first_of("\r\n") != std::string::npos) {
+      throw std::runtime_error("llm.user_agent must be a single line");
+    }
     cfg.llmSystemPrompt = (*llm)["system_prompt"].value_or(cfg.llmSystemPrompt);
     cfg.llmChatSystemPrompt =
         (*llm)["chat_system_prompt"].value_or(cfg.llmChatSystemPrompt);

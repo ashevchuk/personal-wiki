@@ -17,6 +17,8 @@ binaries — check a running/built copy with `wiki-server --version` or
   use one API only. An unknown value stops startup.
 - `[llm] reasoning_effort`, passed to the provider when set. With it set,
   Chat Completions requests no longer send `temperature`.
+- `[llm] user_agent` sets the `User-Agent` header of LLM requests. Without
+  it no `User-Agent` is sent, as before.
 
 ### Changed
 

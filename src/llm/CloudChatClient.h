@@ -21,6 +21,7 @@ struct CloudChatOptions {
   // "auto" | "chat_completions" | "responses"; empty means "auto".
   std::string api;
   std::string reasoningEffort;
+  std::string userAgent;  // empty: no User-Agent header
   ChatLogFn log;
 };
 
@@ -59,6 +60,7 @@ class CloudChatClient : public ChatClient {
   std::string model_;
   std::string apiKey_;
   std::string reasoningEffort_;
+  std::string userAgent_;
   std::optional<ChatApi> fixedApi_;  // unset: auto
   ChatLogFn log_;
 

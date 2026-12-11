@@ -29,6 +29,7 @@ api_base = "https://api.anthropic.com/v1"   # OpenAI itself: https://api.openai.
 model = "claude-sonnet-4-6"
 # api = "auto"                              # "auto" | "chat_completions" | "responses"
 # reasoning_effort = "low"                  # optional; sent only when set
+# user_agent = "example-client/1.0"         # optional; no User-Agent header when unset
 # system_prompt = """ ... """               # optional full replacement
 # chat_system_prompt = """ ... """          # optional; Chat panel only
 ```
@@ -46,6 +47,11 @@ model = "claude-sonnet-4-6"
   models); an unsupported value comes back as the provider's error. With it
   set, Chat Completions requests leave out `temperature`, which reasoning
   models reject.
+- `user_agent`, if set, is sent as the `User-Agent` header of every LLM
+  request; it must be a single line. Unset, the requests carry no
+  `User-Agent` at all. Some providers accept only requests from specific
+  client programs and recognize them by this header; sending another
+  program's name may be against that provider's terms.
 - `api_key_env` can be left empty, for a local proxy that doesn't
   authenticate. If a name *is* set, that environment variable must exist
   at startup, or `wiki-server` refuses to start — the same fail-loudly

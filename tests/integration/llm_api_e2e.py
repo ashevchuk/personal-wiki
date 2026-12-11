@@ -160,7 +160,8 @@ def make_handler(provider):
             body = json.loads(raw.decode("utf-8"))
             with provider.lock:
                 provider.requests.append({"path": self.path, "body": body,
-                                          "auth": self.headers.get("Authorization", "")})
+                                          "auth": self.headers.get("Authorization", ""),
+                                          "ua": self.headers.get("User-Agent", "")})
             mode = provider.mode
             if self.path == "/v1/chat/completions":
                 if mode == "chat_only":
@@ -217,7 +218,7 @@ class Client(object):
 
 
 class Wiki(object):
-    def __init__(self, server_bin, static_dir, provider_port, api):
+    def __init__(self, server_bin, static_dir, provider_port, api, user_agent=""):
         self.sandbox = tempfile.mkdtemp(prefix="wiki-llm-e2e-")
         self.port = free_port()
         self.log_path = os.path.join(self.sandbox, "server.log")
@@ -226,6 +227,8 @@ class Wiki(object):
         with open(os.path.join(vault, "notes", "alpha.md"), "w") as f:
             f.write("---\ntitle: Alpha note\nvisibility: private\n---\nalpha content\n")
         api_line = 'api = "' + api + '"\n' if api is not None else ""
+        if user_agent:
+            api_line += 'user_agent = "' + user_agent + '"\n'
         with open(os.path.join(self.sandbox, "config.toml"), "w") as f:
             f.write("[server]\nlisten_addr = \"" + HOST + "\"\nport = " + str(self.port) +
                     "\nthreads = 2\n[vault]\npath = \"" + vault + "\"\n[index]\ndb_path = \"" +
@@ -372,7 +375,7 @@ DRAFT_SNAPSHOT = {"path": "notes/new.md", "title": "New", "type": "note", "body"
 def scenario_auto_switches(server_bin, static_dir, provider, provider_port):
     print("\n== auto, provider without Chat Completions")
     provider.mode = "responses_only"
-    wiki = Wiki(server_bin, static_dir, provider_port, None)
+    wiki = Wiki(server_bin, static_dir, provider_port, None, "e2e-client/1.0")
     try:
         rc, out = wiki.create_admin()
         check("--create-admin succeeds", rc == 0, out)
@@ -394,6 +397,10 @@ def scenario_auto_switches(server_bin, static_dir, provider, provider_port):
               str(provider.hits("/v1/responses")))
         sent = provider.last("/v1/responses")
         check("API key sent as a bearer token", sent["auth"] == "Bearer " + KEY_VALUE)
+        check("configured user_agent sent on both APIs",
+              sent["ua"] == "e2e-client/1.0" and
+              provider.last("/v1/chat/completions")["ua"] == "e2e-client/1.0",
+              sent["ua"])
         body = sent["body"]
         check("system prompt sent as instructions",
               isinstance(body.get("instructions"), str) and len(body["instructions"]) > 100)
@@ -455,6 +462,9 @@ def scenario_auto_keeps_chat(server_bin, static_dir, provider, provider_port):
               text.startswith("chat answer after tool:") and "alpha.md" in text, text)
         check("/responses never called", provider.hits("/v1/responses") == before_responses)
         last = provider.last("/v1/chat/completions")["body"]
+        check("no User-Agent without user_agent",
+              provider.last("/v1/chat/completions")["ua"] == "",
+              provider.last("/v1/chat/completions")["ua"])
         check("Chat Completions request keeps temperature and messages",
               last.get("temperature") == 0.3 and "messages" in last)
         check("server log names Chat Completions",

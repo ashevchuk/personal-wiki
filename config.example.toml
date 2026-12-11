@@ -188,6 +188,11 @@ write_access = false
 # model. Leave unset for models without reasoning.
 # reasoning_effort = "low"
 #
+# Optional. User-Agent header for LLM requests (none is sent when unset).
+# Some providers only serve specific client programs and check this
+# header; using another program's name may break the provider's terms.
+# user_agent = "example-client/1.0"
+#
 # Optional. Replaces the compiled Draft agent system prompt when set to
 # a non-empty string. Omit the key, comment it out, or leave it empty
 # to keep the built-in default (wiki-links, mermaid fences, blockquotes,
