@@ -8,6 +8,8 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-11
+
 ### Added
 
 - `[llm]` can use the OpenAI Responses API. New `api` setting: `"auto"`
