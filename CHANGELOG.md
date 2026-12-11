@@ -21,6 +21,11 @@ binaries — check a running/built copy with `wiki-server --version` or
   Chat Completions requests no longer send `temperature`.
 - `[llm] user_agent` sets the `User-Agent` header of LLM requests. Without
   it no `User-Agent` is sent, as before.
+- `wiki-ops.sh llm` sets `provider`, `api_key_env`, `api_base`, `model`,
+  `api`, `reasoning_effort` and `user_agent` in the target's `[llm]` from
+  `WIKI_DEPLOY_LLM_*`, keeps the old `config.toml` and puts it back if the
+  service doesn't restart healthy. `deploy --first-time` applies the same
+  settings when `WIKI_DEPLOY_LLM_PROVIDER` is set.
 
 ### Changed
 

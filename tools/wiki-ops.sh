@@ -152,6 +152,12 @@ load_deploy_config() {
   : "${WIKI_DEPLOY_TRIPLET:=}"
   : "${WIKI_DEPLOY_EMBEDDINGS_API_KEY_ENV:=}"
   : "${WIKI_DEPLOY_LLM_API_KEY_ENV:=}"
+  : "${WIKI_DEPLOY_LLM_PROVIDER:=}"
+  : "${WIKI_DEPLOY_LLM_API_BASE:=}"
+  : "${WIKI_DEPLOY_LLM_MODEL:=}"
+  : "${WIKI_DEPLOY_LLM_API:=}"
+  : "${WIKI_DEPLOY_LLM_REASONING_EFFORT:=}"
+  : "${WIKI_DEPLOY_LLM_USER_AGENT:=}"
   : "${WIKI_DEPLOY_TLS_ENABLED:=false}"
   : "${WIKI_DEPLOY_TLS_CERT_FILE:=}"
   : "${WIKI_DEPLOY_TLS_KEY_FILE:=}"
@@ -968,9 +974,8 @@ cmd_systemd_status() {
 # Edits only the small set of single-line scalar keys that appear
 # exactly once, uncommented, in config.example.toml (see that file) —
 # anchored sed substitutions, never a real TOML parser. The multi-line,
-# commented-out [embeddings]/[llm] blocks are deliberately left alone;
-# those need hand-editing on the target, same as docs/sbc-deployment.md
-# already says. Only runs as part of `deploy --first-time`, against a
+# commented-out [embeddings] block is left alone and needs hand-editing
+# on the target; [llm] is cmd_configure_llm's. Only runs as part of `deploy --first-time`, against a
 # config.toml that was just copied fresh from the example.
 cmd_configure_toml() {
   local install_root=$1 port_flag=$2 cfg
@@ -1013,10 +1018,152 @@ cmd_configure_toml() {
 }
 
 # ============================================================
+# SECTION: [llm] keys in config.toml
+# ============================================================
+
+# Keys of config.toml's [llm] table that WIKI_DEPLOY_LLM_* sets. Prompts
+# and every other key in the table are left alone.
+LLM_MANAGED_KEYS="provider api_key_env api_base model api reasoning_effort user_agent"
+
+# One `key = "value"` line per non-empty WIKI_DEPLOY_LLM_* value, in
+# LLM_MANAGED_KEYS order. Values end up inside a TOML basic string and a
+# remote shell command, so quotes, backslashes, `$`, backticks and line
+# breaks are refused rather than escaped.
+llm_config_lines() {
+  local key var value
+  for key in $LLM_MANAGED_KEYS; do
+    var="WIKI_DEPLOY_LLM_$(printf '%s' "$key" | tr '[:lower:]' '[:upper:]')"
+    value=${!var:-}
+    [ -n "$value" ] || continue
+    case "$value" in
+      *[\"\\\'\$\`]*|*$'\n'*|*$'\r'*)
+        die "$var contains a quote, backslash, \$, backtick or line break" ;;
+    esac
+    printf '%s = "%s"\n' "$key" "$value"
+  done
+}
+
+validate_llm_settings() {
+  case "${WIKI_DEPLOY_LLM_PROVIDER:-}" in
+    none|cloud) ;;
+    *) die "WIKI_DEPLOY_LLM_PROVIDER must be \"none\" or \"cloud\" (got \"${WIKI_DEPLOY_LLM_PROVIDER:-}\")" ;;
+  esac
+  case "${WIKI_DEPLOY_LLM_API:-}" in
+    ""|auto|chat_completions|responses) ;;
+    *) die "WIKI_DEPLOY_LLM_API must be empty, \"auto\", \"chat_completions\" or \"responses\" (got \"$WIKI_DEPLOY_LLM_API\")" ;;
+  esac
+}
+
+# Rewrites the managed keys of [llm] from WIKI_DEPLOY_LLM_*: every
+# uncommented managed key in that table is dropped and the non-empty ones
+# are written right under the [llm] header (a missing table is appended).
+# Commented-out lines stay, so alternative providers can be kept there.
+# Does nothing while WIKI_DEPLOY_LLM_PROVIDER is empty. The previous file
+# is kept as config.toml.bak-llm-<stamp>.
+cmd_configure_llm() {
+  local install_root=$1 variant=$2 cfg lines
+  case "$variant" in
+    container|container-arm|container-release)
+      log "'$variant' is a Docker deployment — set [llm] in the mounted config.toml by hand"
+      return ;;
+  esac
+  if [ -z "${WIKI_DEPLOY_LLM_PROVIDER:-}" ]; then
+    log "WIKI_DEPLOY_LLM_PROVIDER is empty — [llm] in config.toml left unchanged"
+    return
+  fi
+  validate_llm_settings
+  lines=$(llm_config_lines)
+  cfg="$install_root/config.toml"
+  log "setting [llm] in $cfg:"
+  printf '%s\n' "$lines" | sed 's/^/wiki-ops:   /' >&2
+
+  # The awk program tracks TOML multi-line strings (an odd number of
+  # triple quotes on a line opens or closes one), so a prompt line that
+  # happens to look like `model = ...` is never touched.
+  local awk_prog
+  awk_prog=$(cat <<'AWK'
+function triples(s,  t) { t = s; return gsub(/"""/, "", t) }
+function emit(  i) { for (i = 1; i <= n; i++) print blk[i] }
+BEGIN {
+  n = 0
+  while ((getline line < blockfile) > 0) blk[++n] = line
+  split(keys, k, " ")
+  for (i in k) managed[k[i]] = 1
+}
+{
+  if (skipml) { if (triples($0) % 2 == 1) skipml = 0; next }
+  if (inml) { print; if (triples($0) % 2 == 1) inml = 0; next }
+  if ($0 ~ /^[ \t]*\[/) {
+    inllm = 0
+    if ($0 ~ /^[ \t]*\[llm\][ \t]*(#.*)?$/) { print; emit(); inllm = 1; seen = 1; next }
+  }
+  if (inllm && match($0, /^[ \t]*[A-Za-z_]+[ \t]*=/)) {
+    key = substr($0, RSTART, RLENGTH)
+    gsub(/[ \t=]/, "", key)
+    if (key in managed) {
+      if (triples($0) % 2 == 1) skipml = 1
+      next
+    }
+  }
+  print
+  if (triples($0) % 2 == 1) inml = 1
+}
+END { if (!seen) { print ""; print "[llm]"; emit() } }
+AWK
+)
+  local local_dir stage
+  local_dir=$(mktemp -d /tmp/wiki-ops-llm-XXXXXX)
+  printf '%s\n' "$awk_prog" > "$local_dir/llm.awk"
+  printf '%s\n' "$lines" > "$local_dir/llm.block"
+  stage=$(remote_tmpdir)
+  copy_to_target "$local_dir/llm.awk" "$stage/llm.awk"
+  copy_to_target "$local_dir/llm.block" "$stage/llm.block"
+  rm -rf "$local_dir"
+  remote_sh "cfg='$cfg'; [ -f \"\$cfg\" ] || { echo \"wiki-ops: error: \$cfg not found\" >&2; exit 1; }; \
+sudo awk -v blockfile='$stage/llm.block' -v keys='$LLM_MANAGED_KEYS' -f '$stage/llm.awk' \"\$cfg\" > '$stage/config.toml'; \
+stamp=\$(date +%Y%m%d-%H%M%S); sudo cp -p \"\$cfg\" \"\$cfg.bak-llm-\$stamp\"; \
+sudo cp '$stage/config.toml' \"\$cfg\"; sudo chown '$WIKI_DEPLOY_SERVICE_USER':'$WIKI_DEPLOY_SERVICE_USER' \"\$cfg\"; \
+rm -rf '$stage'; echo \"wiki-ops: previous config kept as \$cfg.bak-llm-\$stamp\" >&2"
+}
+
+# `llm` command: cmd_configure_llm on a running install, then a restart.
+# If the service doesn't come back healthy (a bad value, or an
+# api_key_env with no matching line in wiki.env), the previous
+# config.toml is restored and the service restarted on it.
+cmd_llm() {
+  local install_root=$1 variant=$2
+  [ -n "${WIKI_DEPLOY_LLM_PROVIDER:-}" ] || die "set WIKI_DEPLOY_LLM_PROVIDER (deploy.local.env or the environment) first"
+  validate_llm_settings
+  llm_config_lines >/dev/null
+  confirm_or_die "rewrite [llm] in $install_root/config.toml and restart wiki.service on $( [ -n "${WIKI_DEPLOY_HOST:-}" ] && echo "$WIKI_DEPLOY_HOST" || echo "this machine" )?"
+  cmd_configure_llm "$install_root" "$variant"
+  case "$variant" in
+    container|container-arm|container-release) return ;;
+  esac
+  local health_port
+  health_port=$(remote_sh_capture "grep -m1 '^port = ' '$install_root/config.toml' 2>/dev/null | sed -E 's/^port = ([0-9]+).*/\\1/'" || true)
+  [ -n "$health_port" ] || health_port=8080
+  remote_sh "cfg='$install_root/config.toml'; sudo systemctl restart wiki.service || true; \
+ok=0; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do sleep 2; \
+if [ \"\$(sudo systemctl is-active wiki.service 2>/dev/null || true)\" = active ] && \
+curl -sf -o /dev/null http://127.0.0.1:$health_port/healthz; then ok=1; break; fi; done; \
+if [ \$ok = 1 ]; then echo 'wiki.service: active, healthz: 200'; exit 0; fi; \
+echo 'wiki-ops: error: wiki.service did not come back with the new [llm]; last log lines:' >&2; \
+sudo journalctl -u wiki.service --no-pager -n 15 >&2 || true; \
+last=\$(ls -1 \"\$cfg\".bak-llm-* | sort | tail -n 1); sudo cp -p \"\$last\" \"\$cfg\"; \
+sudo systemctl restart wiki.service || true; \
+echo \"wiki-ops: restored \$last and restarted wiki.service\" >&2; \
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do sleep 2; \
+if [ \"\$(sudo systemctl is-active wiki.service 2>/dev/null || true)\" = active ] && \
+curl -sf -o /dev/null http://127.0.0.1:$health_port/healthz; then \
+echo 'wiki-ops: wiki.service is healthy again on the previous config' >&2; exit 1; fi; done; \
+echo 'wiki-ops: error: wiki.service is NOT healthy on the previous config either — check journalctl -u wiki.service' >&2; exit 1"
+}
+
+# ============================================================
 # SECTION: secrets (/etc/opt/wiki/wiki.env) — real API key VALUES,
-# never config.toml's api_key_env NAME (that's cmd_configure_toml's own
-# [embeddings]/[llm] territory, still left to hand-edit — see
-# docs/sbc-deployment.md). A value entered here NEVER touches
+# never config.toml's api_key_env NAME (cmd_configure_llm writes that for
+# [llm]; [embeddings] is still hand-edited). A value entered here NEVER touches
 # deploy.local.env, a flag, or this script's own trace output — see
 # resolve_secret()/remote_sh_secret()'s own comments for exactly how.
 # Non-interactively (no TTY), resolve_secret() falls back to an env var
@@ -1061,7 +1208,7 @@ printf '%s=%s\n' '$name' \"\$WIKI_SECRET_VALUE\" | sudo tee -a /etc/opt/wiki/wik
 sudo chown '$WIKI_DEPLOY_SERVICE_USER':'$WIKI_DEPLOY_SERVICE_USER' /etc/opt/wiki/wiki.env && \
 sudo chmod 600 /etc/opt/wiki/wiki.env" \
       "$value"
-    log "wrote $name to /etc/opt/wiki/wiki.env (mode 600, owned by $WIKI_DEPLOY_SERVICE_USER) — make sure config.toml's matching api_key_env is actually set to '$name', that part is still yours to hand-edit"
+    log "wrote $name to /etc/opt/wiki/wiki.env (mode 600, owned by $WIKI_DEPLOY_SERVICE_USER) — config.toml's matching api_key_env must be '$name' (wiki-ops.sh llm sets it for [llm] from WIKI_DEPLOY_LLM_API_KEY_ENV)"
   done
 }
 
@@ -1485,6 +1632,7 @@ cmd_deploy() {
 
   if [ "$first_time" = 1 ]; then
     cmd_configure_toml "$WIKI_DEPLOY_INSTALL_ROOT" "$port_flag"
+    cmd_configure_llm "$WIKI_DEPLOY_INSTALL_ROOT" "$WIKI_DEPLOY_VARIANT"
     cmd_configure_secrets "$WIKI_DEPLOY_INSTALL_ROOT" "$WIKI_DEPLOY_VARIANT"
   fi
 
@@ -1563,6 +1711,12 @@ removes the hand-typing and enforces the order).
            deploy --first-time; re-run standalone any time to rotate a key;
            non-interactively, falls back to an env var named
            WIKI_DEPLOY_SECRET_<name>, e.g. WIKI_DEPLOY_SECRET_ANTHROPIC_API_KEY)
+  llm     [--target=HOST] [--variant=V] [--yes] [--dry-run]
+          (rewrites provider/api_key_env/api_base/model/api/reasoning_effort/
+           user_agent in config.toml's [llm] from WIKI_DEPLOY_LLM_*, keeps the
+           old file as config.toml.bak-llm-<stamp>, restarts wiki.service and
+           restores the old file if it doesn't come back healthy; also runs
+           as part of deploy --first-time when WIKI_DEPLOY_LLM_PROVIDER is set)
   systemd install [--target=HOST] [--variant=V] [--with-backup-timer] [--yes] [--dry-run]
   systemd status  [--target=HOST]
   nginx-config root --domain=D [--out=FILE]
@@ -1764,6 +1918,17 @@ main() {
       resolve WIKI_DEPLOY_SSH_PORT "" "${WIKI_DEPLOY_SSH_PORT:-}" "22" "SSH port"
       resolve_optional WIKI_DEPLOY_VARIANT "$FLAG_VARIANT" "${WIKI_DEPLOY_VARIANT:-}" "" "Variant (blank if unknown — only checked to refuse container/container-arm)"
       cmd_configure_secrets "$WIKI_DEPLOY_INSTALL_ROOT" "$WIKI_DEPLOY_VARIANT"
+      ;;
+
+    llm)
+      parse_flags "$@"
+      load_deploy_config
+      resolve_optional WIKI_DEPLOY_HOST "$FLAG_TARGET" "${WIKI_DEPLOY_HOST:-}" "" "Deploy target (user@host; empty = local install)"
+      resolve WIKI_DEPLOY_INSTALL_ROOT "" "${WIKI_DEPLOY_INSTALL_ROOT:-}" "/opt/wiki" "Install root"
+      resolve WIKI_DEPLOY_SERVICE_USER "" "${WIKI_DEPLOY_SERVICE_USER:-}" "wiki" "Service user"
+      resolve WIKI_DEPLOY_SSH_PORT "" "${WIKI_DEPLOY_SSH_PORT:-}" "22" "SSH port"
+      resolve_optional WIKI_DEPLOY_VARIANT "$FLAG_VARIANT" "${WIKI_DEPLOY_VARIANT:-}" "" "Variant (blank if unknown — only checked to refuse container/container-arm)"
+      cmd_llm "$WIKI_DEPLOY_INSTALL_ROOT" "$WIKI_DEPLOY_VARIANT"
       ;;
 
     systemd)

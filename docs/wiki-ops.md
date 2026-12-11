@@ -38,6 +38,12 @@ WIKI_DEPLOY_BACKUP_DIR=/mnt/usb-backup
 WIKI_DEPLOY_WITH_BACKUP_TIMER=true
 WIKI_DEPLOY_EMBEDDINGS_API_KEY_ENV=
 WIKI_DEPLOY_LLM_API_KEY_ENV=
+WIKI_DEPLOY_LLM_PROVIDER=
+WIKI_DEPLOY_LLM_API_BASE=
+WIKI_DEPLOY_LLM_MODEL=
+WIKI_DEPLOY_LLM_API=
+WIKI_DEPLOY_LLM_REASONING_EFFORT=
+WIKI_DEPLOY_LLM_USER_AGENT=
 WIKI_DEPLOY_TLS_ENABLED=false
 WIKI_DEPLOY_TLS_CERT_FILE=
 WIKI_DEPLOY_TLS_KEY_FILE=
@@ -174,7 +180,9 @@ Never builds; run `build` first (except for `--variant=release`). An empty
 4. With `--first-time`:
    - writes `listen_addr`, `port`, `threads`, `[vault].path`,
      `[mcp].scope` and, if set, `[server].base_path` into `config.toml`;
-     `[embeddings]` and `[llm]` are left for manual editing;
+     `[embeddings]` is left for manual editing;
+   - sets `[llm]` from `WIKI_DEPLOY_LLM_*` when `WIKI_DEPLOY_LLM_PROVIDER`
+     is set (see [`llm`](#llm));
    - asks whether to use standalone TLS (`WIKI_DEPLOY_TLS_ENABLED`); if
      yes, writes `[tls]` from `WIKI_DEPLOY_TLS_CERT_FILE`/`_KEY_FILE`,
      defaults `listen_addr` to `0.0.0.0` (`WIKI_DEPLOY_LISTEN_ADDR`
@@ -258,14 +266,57 @@ For each env-var name in `WIKI_DEPLOY_EMBEDDINGS_API_KEY_ENV` and
 `NAME=value` to the target's `/etc/opt/wiki/wiki.env` (mode `600`, owned
 by the service user). Other lines in the file are kept; an empty answer
 leaves the line unchanged. The value is sent on stdin and never appears in
-logs or `--dry-run` output. `config.toml`'s `api_key_env` must be set by
-hand. Runs as part of `deploy --first-time`; run it again to rotate a key.
+logs or `--dry-run` output. `config.toml`'s `api_key_env` is set by
+[`llm`](#llm) for `[llm]`, by hand for `[embeddings]`. Runs as part of
+`deploy --first-time`; run it again to rotate a key.
 Container deployments keep keys in `docker-compose.yml` instead.
 
 Without a terminal the value comes from the environment variable
 `WIKI_DEPLOY_SECRET_<NAME>` (e.g. `WIKI_DEPLOY_SECRET_ANTHROPIC_API_KEY`);
 a missing variable is an error. There is no flag for it, because
 command-line arguments are visible in `ps`.
+
+## `llm`
+
+```
+llm [--target=HOST] [--variant=V] [--yes] [--dry-run]
+```
+
+Sets these keys of `config.toml`'s `[llm]` table on the target:
+
+| Variable | Key |
+|---|---|
+| `WIKI_DEPLOY_LLM_PROVIDER` | `provider` (`none` or `cloud`; required) |
+| `WIKI_DEPLOY_LLM_API_KEY_ENV` | `api_key_env` |
+| `WIKI_DEPLOY_LLM_API_BASE` | `api_base` |
+| `WIKI_DEPLOY_LLM_MODEL` | `model` |
+| `WIKI_DEPLOY_LLM_API` | `api` (empty, `auto`, `chat_completions` or `responses`) |
+| `WIKI_DEPLOY_LLM_REASONING_EFFORT` | `reasoning_effort` |
+| `WIKI_DEPLOY_LLM_USER_AGENT` | `user_agent` |
+
+All seven keys are replaced: an empty variable removes its key, so the
+built-in default applies. Other keys in `[llm]` (the prompts), comments
+and other tables are kept, so alternative settings can stay in the file
+as commented-out lines. A missing `[llm]` table is appended. Values with a
+quote, backslash, `$`, backtick or line break are refused.
+
+The previous file is kept as `config.toml.bak-llm-<stamp>`. Then
+`wiki.service` is restarted; if it isn't active with `/healthz` answering
+within 30 seconds (for example, `api_key_env` names a variable that
+`wiki.env` doesn't have), the previous file is put back and the service
+restarted on it, and the command exits 1. Asks before restarting unless
+`--yes`. Set the key itself with [`secrets`](#secrets) first. Runs without
+the restart as part of `deploy --first-time` when
+`WIKI_DEPLOY_LLM_PROVIDER` is set. Container deployments: edit the
+mounted `config.toml` instead.
+
+Switching to another provider:
+
+```sh
+# deploy.local.env: WIKI_DEPLOY_LLM_API_KEY_ENV=OTHER_API_KEY, _API_BASE, _MODEL, ...
+./tools/wiki-ops.sh secrets   # writes OTHER_API_KEY to wiki.env
+./tools/wiki-ops.sh llm
+```
 
 ## `systemd`
 

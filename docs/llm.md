@@ -63,7 +63,10 @@ model = "claude-sonnet-4-6"
   panel (vault Q&A — it never writes to the editor). It's kept separate
   from `system_prompt`. Leaving it empty keeps the compiled Chat default.
 
-Restart `wiki-server` after changing any of this.
+Restart `wiki-server` after changing any of this. On a target deployed
+with `tools/wiki-ops.sh`, `wiki-ops.sh llm` sets these keys from
+`deploy.local.env` and restarts the service
+([`wiki-ops.md`](wiki-ops.md#llm)).
 
 ## Choosing the API
 
