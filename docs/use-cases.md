@@ -10,6 +10,7 @@ an LLM provider; the wiki works without them.
 - [A dashboard page](#a-dashboard-page)
 - [Technical notes and cheat sheets](#technical-notes-and-cheat-sheets)
 - [Bookmarks](#bookmarks)
+- [Finding notes by meaning](#finding-notes-by-meaning)
 - [Running it on a Raspberry Pi](#running-it-on-a-raspberry-pi)
 
 With an LLM (optional):
@@ -40,7 +41,7 @@ Reference: [`behavior.md`](behavior.md), [`security.md`](security.md).
 
 Any document can have a `due` date and a `recur` rule; `type: task` makes
 it a task that can be done or overdue. The calendar page (admin only) shows
-both. An MCP client can create tasks and close them with `complete_task`.
+both.
 
 ```yaml
 ---
@@ -126,6 +127,17 @@ links: true
 ````
 
 Reference: [`query-blocks.md`](query-blocks.md#embedded-bookmarks-with-links).
+
+## Finding notes by meaning
+
+Semantic search adds meaning-based matches to full-text search: `beet soup`
+finds `borscht.md`. Embeddings are computed on the device with
+`provider = "local"` or by any OpenAI-compatible endpoint with
+`provider = "cloud"`.
+
+Turn on: `[embeddings]` in `config.toml`.
+
+Reference: [`embeddings.md`](embeddings.md).
 
 ## Running it on a Raspberry Pi
 
@@ -234,8 +246,5 @@ Reference: [`mcp.md`](mcp.md#remote-agent-endpoint).
   about the vault and the page you have open.
 - **Draft** (editor): a model writes or rewrites markdown into the editor;
   nothing is saved until you save.
-- **Semantic search**: `[embeddings]` with `provider = "local"` (on-device)
-  or `"cloud"` (any OpenAI-compatible endpoint) adds meaning-based matches
-  to full-text search: `beet soup` finds `borscht.md`.
 
-Reference: [`llm.md`](llm.md), [`embeddings.md`](embeddings.md).
+Reference: [`llm.md`](llm.md).
