@@ -1,16 +1,35 @@
 # Personal Wiki
 
 A personal knowledge base where plain markdown files on disk are the source
-of truth. Its MCP server gives an LLM agent long-term memory it can search,
-read and, if allowed, write to. `[[wiki-links]]` with automatic backlinks
-let an agent follow the knowledge graph instead of re-deriving it from
-text. Full-text and optional semantic search, a WYSIWYG/markdown editor,
-public/private visibility per document.
+of truth. Write in a WYSIWYG/markdown editor, link pages with
+`[[wiki-links]]` and automatic backlinks, find them with full-text and
+optional semantic search, plan with tasks and a calendar, and publish some
+pages while keeping the rest private.
 
 One C++ binary, no database server. Runs on a Raspberry Pi or any other
 ARM/x86_64 Linux machine.
 
+Optionally, the same vault works as long-term memory for an LLM agent: an
+MCP server lets Claude Code or another client search, read and, if allowed,
+write your notes, and follow the link graph instead of re-deriving it from
+text. The wiki is complete without it: no LLM provider is configured,
+remote MCP is off and MCP write access is disabled until you turn them on.
+
 ## What you can use it for
+
+- **A public site and private notes in one vault.** Per-document
+  visibility; a private page is a `404` to anonymous visitors.
+- **Tasks and a calendar.** Due dates, recurring tasks, an overdue list.
+- **Dashboards.** Live ` ```query ` tables: overdue tasks, open
+  checkboxes, recent changes, links to missing pages.
+- **Technical notes.** Mermaid, circuit simulations, KaTeX, highlighted
+  code, nested tags.
+- **Bookmarks.** One page per link, or every link in every note collected
+  into one table.
+- **Self-hosting on small hardware.** Static ARM and x86_64 binaries, the
+  vault is a plain directory, scheduled backups.
+
+With an LLM (optional):
 
 - **One memory for you and your agent.** You edit notes in the browser; an
   MCP client such as Claude Code searches, reads and writes the same files.
@@ -18,22 +37,11 @@ ARM/x86_64 Linux machine.
   writes is a page you can open, correct and restore from history.
 - **Instructions for agents.** A `type: skill` page is served to Claude
   Code as an Agent Skill; you edit it like any other page.
-- **A public site and private notes in one vault.** Per-document
-  visibility; a private page is a `404` to anonymous visitors.
-- **Tasks and a calendar.** Due dates, recurring tasks, an overdue list,
-  and tasks an agent can create and close.
-- **Dashboards.** Live ` ```query ` tables: overdue tasks, open
-  checkboxes, recent changes, links to missing pages.
-- **Technical notes.** Mermaid, circuit simulations, KaTeX, highlighted
-  code, nested tags.
-- **Bookmarks.** One page per link, or every link in every note collected
-  into one table.
+- **Tasks from your agent.** An MCP client can create tasks and close
+  them.
 - **Saving text from anywhere.** `POST /mcp/agent` turns a line of text
   into a new note or task through your configured LLM.
-- **Questions about your notes.** A Chat panel with read-only vault access,
-  and optional semantic search.
-- **Self-hosting on small hardware.** Static ARM and x86_64 binaries, the
-  vault is a plain directory, scheduled backups.
+- **Questions about your notes.** A Chat panel with read-only vault access.
 
 Setup for each: [`docs/use-cases.md`](docs/use-cases.md).
 
@@ -82,9 +90,6 @@ browser:
   filtering by `lang` includes it.
 - Toast UI Editor (WYSIWYG and markdown), drag-and-drop uploads, document
   history with diff and restore.
-- Optional **Draft** and **Chat** agents backed by an OpenAI-style API
-  (Chat Completions or Responses, picked automatically).
-  [`docs/llm.md`](docs/llm.md)
 - Rendered blocks: ` ```mermaid `, ` ```circuit `, ` ```latex `/` ```math `
   (KaTeX), syntax highlighting (Prism), `![youtube](url)` embeds.
   [`docs/demo.md`](docs/demo.md)
@@ -101,17 +106,23 @@ browser:
 - Tasks: `type: task` documents can be done or overdue; recurring ones are
   closed one occurrence at a time. [`docs/tasks.md`](docs/tasks.md)
 
-**MCP and operations**
+**Operations**
+
+- Fail-safe-private visibility: missing or malformed front matter means
+  `private`, and a private document is a `404` to anonymous visitors.
+- Vault backup from the admin panel or a systemd timer.
+- Static ARM and x86_64 release binaries.
+
+**LLM and MCP (optional)**
 
 - MCP over stdio (`wiki-mcp`) and over HTTPS (`POST /mcp`, bearer tokens,
   IP allowlist, rate limit). Write tools are opt-in and audit-logged.
   Supports MCP 2025-03-26 and 2026-07-28.
 - `type: skill` documents are served as Agent Skills to MCP clients; the
   web UI writes them, and MCP clients can too once the admin allows it.
-- Fail-safe-private visibility: missing or malformed front matter means
-  `private`, and a private document is a `404` to anonymous visitors.
-- Vault backup from the admin panel or a systemd timer.
-- Static ARM and x86_64 release binaries.
+- **Draft** and **Chat** agents backed by an OpenAI-style API (Chat
+  Completions or Responses, picked automatically).
+  [`docs/llm.md`](docs/llm.md)
 
 ## Quick start
 
@@ -166,7 +177,7 @@ Without building anything: `tools/wiki-install.sh` installs a release
 binary on the device. See
 [Path C](docs/sbc-deployment.md#path-c--download-a-prebuilt-release-binary).
 
-## Connecting Claude (MCP)
+## Connecting an LLM agent (optional)
 
 Setup for Claude Code, Claude Desktop, claude.ai and Docker, and which
 transport fits which install: [`docs/mcp.md`](docs/mcp.md). For a local
