@@ -1,7 +1,8 @@
 #include "auth/PasswordHasher.h"
 
+#include "util/SecureRandom.h"
+
 #include <argon2.h>
-#include <sys/random.h>
 
 #include <array>
 #include <stdexcept>
@@ -19,17 +20,7 @@ constexpr size_t kHashLen = 32;
 
 std::array<uint8_t, kSaltLen> randomSalt() {
   std::array<uint8_t, kSaltLen> salt{};
-  // getrandom(2): blocks only if the kernel CSPRNG isn't yet seeded, which
-  // in practice means "never, on a running system" — the right choice
-  // here over std::random_device, whose quality is implementation-defined.
-  ssize_t got = 0;
-  while (got < static_cast<ssize_t>(salt.size())) {
-    const ssize_t n = getrandom(salt.data() + got, salt.size() - got, 0);
-    if (n < 0) {
-      throw std::runtime_error("getrandom() failed while generating salt");
-    }
-    got += n;
-  }
+  wikicore::util::secureRandomBytes(salt.data(), salt.size());
   return salt;
 }
 

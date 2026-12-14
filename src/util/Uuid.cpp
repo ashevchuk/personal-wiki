@@ -1,21 +1,14 @@
 #include "util/Uuid.h"
-
-#include <sys/random.h>
+#include "util/SecureRandom.h"
 
 #include <array>
 #include <cstdio>
-#include <stdexcept>
 
 namespace wikicore::util {
 
 std::string newUuidV4() {
   std::array<unsigned char, 16> bytes{};
-  ssize_t got = 0;
-  while (got < static_cast<ssize_t>(bytes.size())) {
-    const ssize_t n = getrandom(bytes.data() + got, bytes.size() - got, 0);
-    if (n < 0) throw std::runtime_error("getrandom() failed for uuid");
-    got += n;
-  }
+  secureRandomBytes(bytes.data(), bytes.size());
 
   // RFC 4122 version 4 (random) / variant 1 bits.
   bytes[6] = static_cast<unsigned char>((bytes[6] & 0x0F) | 0x40);

@@ -1,8 +1,8 @@
 #include "auth/Crypto.h"
+#include "util/SecureRandom.h"
 
 #include <openssl/crypto.h>
 #include <openssl/evp.h>
-#include <sys/random.h>
 
 #include <array>
 #include <iomanip>
@@ -26,12 +26,7 @@ std::string toHex(const unsigned char* data, size_t len) {
 
 std::string randomHexToken() {
   std::array<unsigned char, 32> bytes{};
-  ssize_t got = 0;
-  while (got < static_cast<ssize_t>(bytes.size())) {
-    const ssize_t n = getrandom(bytes.data() + got, bytes.size() - got, 0);
-    if (n < 0) throw std::runtime_error("getrandom() failed for token");
-    got += n;
-  }
+  wikicore::util::secureRandomBytes(bytes.data(), bytes.size());
   return toHex(bytes.data(), bytes.size());
 }
 

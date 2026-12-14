@@ -15,10 +15,7 @@ namespace wikicore::auth {
 // this needs it. Both McpRemoteConfig and SessionStore are wiki-server-
 // only concerns anyway (auth/ never links into wiki-mcp).
 
-// 32 random bytes, hex-encoded (64 chars) — via getrandom(2), not
-// std::random_device (see PasswordHasher::randomSalt for why: blocks
-// only if the kernel CSPRNG isn't seeded yet, otherwise as fast as a
-// memcpy, no `/dev/urandom` fd-exhaustion risk).
+// 32 cryptographically secure random bytes, hex-encoded (64 chars).
 std::string randomHexToken();
 
 // SHA-256, hex-encoded.

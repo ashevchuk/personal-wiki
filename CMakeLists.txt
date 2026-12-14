@@ -116,6 +116,7 @@ add_library(wikicore STATIC
   src/index/VaultWatcher.cpp
   src/util/Time.cpp
   src/util/Uuid.cpp
+  src/util/SecureRandom.cpp
   src/util/Base64.cpp
   src/util/Sha256.cpp
   src/util/Excerpt.cpp
