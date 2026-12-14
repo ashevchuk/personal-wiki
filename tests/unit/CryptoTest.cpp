@@ -1,5 +1,6 @@
 #include "auth/Crypto.h"
 
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 
 using namespace wikicore::auth;
@@ -37,4 +38,18 @@ TEST_CASE("constantTimeEquals: real sha256Hex output round-trips against "
   const std::string h3 = sha256Hex("some-bearer-token-Value");  // 1 char differs
   REQUIRE(constantTimeEquals(h1, h2));
   REQUIRE_FALSE(constantTimeEquals(h1, h3));
+}
+
+TEST_CASE("randomHexToken: returns a 64-character hexadecimal token",
+          "[Crypto]") {
+  const std::string token = randomHexToken();
+
+  REQUIRE(token.size() == 64);
+  REQUIRE(std::all_of(token.begin(), token.end(), [](unsigned char c) {
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+  }));
+}
+
+TEST_CASE("randomHexToken: generates different tokens", "[Crypto]") {
+  REQUIRE(randomHexToken() != randomHexToken());
 }
