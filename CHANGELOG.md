@@ -8,6 +8,15 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+## [0.26.1] - 2026-12-15
+
+### Fixed
+
+- On Linux kernels without `getrandom()` (older than 3.17), random bytes
+  for salts, tokens and UUIDs now come from `/dev/urandom`.
+  `wiki-server --create-admin` no longer fails there with
+  `getrandom() failed while generating salt`.
+
 ## [0.26.0] - 2026-12-11
 
 ### Added
