@@ -85,3 +85,31 @@ TEST_CASE("CloudEmbeddingProvider: a named api_key_env whose variable is "
       CloudEmbeddingProvider("WIKI_TEST_MISSING_EMBEDDINGS_KEY_XYZ"),
       std::runtime_error);
 }
+
+TEST_CASE("CloudEmbeddingProvider: modelIdentifier uses the normalized api_base",
+          "[CloudEmbeddingProvider]") {
+  REQUIRE(CloudEmbeddingProvider("", "http://127.0.0.1:9/v1//", "m", 8).modelIdentifier() ==
+          "cloud:http://127.0.0.1:9/v1:m");
+  REQUIRE(CloudEmbeddingProvider("", "", "m", 8).modelIdentifier() ==
+          "cloud:https://api.openai.com/v1:m");
+}
+
+TEST_CASE("CloudEmbeddingProvider: a malformed api_base is refused with a message naming it",
+          "[CloudEmbeddingProvider]") {
+  const auto refusal = [](const std::string& base) {
+    try {
+      CloudEmbeddingProvider("", base, "", 0);
+    } catch (const std::runtime_error& e) {
+      return std::string(e.what());
+    }
+    return std::string("accepted");
+  };
+  REQUIRE(refusal("example.com/v1") ==
+          "CloudEmbeddingProvider: embeddings.api_base must be an absolute http(s) URL "
+          "(got \"example.com/v1\")");
+  REQUIRE(refusal("ftp://example.com/v1") ==
+          "CloudEmbeddingProvider: embeddings.api_base must use http or https "
+          "(got scheme \"ftp\")");
+  REQUIRE(refusal("https:///v1") ==
+          "CloudEmbeddingProvider: embeddings.api_base has no host (got \"https:///v1\")");
+}

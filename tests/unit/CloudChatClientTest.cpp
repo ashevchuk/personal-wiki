@@ -460,3 +460,42 @@ TEST_CASE("CloudChatClient: an unknown api value is refused", "[CloudChatClient]
   options.api = "completions";
   REQUIRE_THROWS_WITH(CloudChatClient(std::move(options)), ContainsSubstring("llm.api must be"));
 }
+
+TEST_CASE("CloudChatClient: api_base trailing slashes are dropped", "[CloudChatClient]") {
+  FakeProvider provider([](const std::string&, const nlohmann::json&, httplib::Response& res) {
+    chatStream(res, "ok");
+  });
+  CloudChatOptions options;
+  options.apiBase = provider.apiBase() + "//";
+  options.api = "chat_completions";
+  CloudChatClient client(std::move(options));
+  REQUIRE(client.complete(conversation(), {}, {}).content == "ok");
+  REQUIRE(provider.hits(kChatPath) == 1);
+}
+
+TEST_CASE("CloudChatClient: a malformed api_base is refused with a message naming it",
+          "[CloudChatClient]") {
+  using Catch::Matchers::Equals;
+  const auto refusal = [](std::string base) {
+    CloudChatOptions options;
+    options.apiBase = std::move(base);
+    try {
+      CloudChatClient client(std::move(options));
+    } catch (const std::runtime_error& e) {
+      return std::string(e.what());
+    }
+    return std::string("accepted");
+  };
+  REQUIRE_THAT(refusal("example.com/v1"),
+               Equals("CloudChatClient: llm.api_base must be an absolute http(s) URL "
+                      "(got \"example.com/v1\")"));
+  REQUIRE_THAT(refusal("ftp://example.com/v1"),
+               Equals("CloudChatClient: llm.api_base must use http or https "
+                      "(got scheme \"ftp\")"));
+  REQUIRE_THAT(refusal("https://"),
+               Equals("CloudChatClient: llm.api_base must be an absolute http(s) URL "
+                      "(got \"https:\")"));
+  REQUIRE_THAT(refusal("https:///v1"),
+               Equals("CloudChatClient: llm.api_base has no host (got \"https:///v1\")"));
+  REQUIRE(refusal("http://127.0.0.1:9") == "accepted");
+}

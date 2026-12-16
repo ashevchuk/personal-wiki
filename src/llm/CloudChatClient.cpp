@@ -5,6 +5,7 @@
 #include "llm/ChatRequests.h"
 #include "llm/ChatStreamParser.h"
 #include "llm/ResponsesStreamParser.h"
+#include "util/ApiBase.h"
 
 #include <cstdlib>
 #include <exception>
@@ -26,48 +27,6 @@ constexpr int kChatReadTimeoutSeconds = 90;
 // Reasoning models on Responses can think for minutes before the first
 // output event, and the stream is silent meanwhile.
 constexpr int kResponsesReadTimeoutSeconds = 300;
-
-struct ParsedBase {
-  std::string origin;
-  std::string pathPrefix;
-};
-
-ParsedBase parseApiBase(std::string base) {
-  while (!base.empty() && base.back() == '/') {
-    base.pop_back();
-  }
-  if (base.empty()) {
-    base = kDefaultApiBase;
-  }
-
-  const auto schemeEnd = base.find("://");
-  if (schemeEnd == std::string::npos) {
-    throw std::runtime_error(
-        "CloudChatClient: llm.api_base must be an absolute http(s) URL (got \"" +
-        base + "\")");
-  }
-  const std::string scheme = base.substr(0, schemeEnd);
-  if (scheme != "http" && scheme != "https") {
-    throw std::runtime_error(
-        "CloudChatClient: llm.api_base must use http or https (got scheme \"" +
-        scheme + "\")");
-  }
-  const std::string rest = base.substr(schemeEnd + 3);
-  if (rest.empty()) {
-    throw std::runtime_error("CloudChatClient: llm.api_base has no host (got \"" +
-                              base + "\")");
-  }
-  const auto slash = rest.find('/');
-  const std::string hostport =
-      slash == std::string::npos ? rest : rest.substr(0, slash);
-  const std::string pathPrefix =
-      slash == std::string::npos ? std::string() : rest.substr(slash);
-  if (hostport.empty()) {
-    throw std::runtime_error("CloudChatClient: llm.api_base has no host (got \"" +
-                              base + "\")");
-  }
-  return ParsedBase{scheme + "://" + hostport, pathPrefix};
-}
 
 std::optional<ChatApi> parseApiSetting(const std::string& api) {
   if (api.empty() || api == "auto") return std::nullopt;
@@ -104,7 +63,8 @@ CloudChatClient::CloudChatClient(CloudChatOptions options)
     apiKey_ = key;
   }
 
-  auto parsed = parseApiBase(std::move(options.apiBase));
+  auto parsed =
+      util::parseApiBase(std::move(options.apiBase), kDefaultApiBase, "CloudChatClient: llm.api_base");
   origin_ = std::move(parsed.origin);
   pathPrefix_ = std::move(parsed.pathPrefix);
   model_ = options.model.empty() ? kDefaultModel : std::move(options.model);

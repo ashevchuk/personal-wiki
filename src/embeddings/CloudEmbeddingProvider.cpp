@@ -8,6 +8,7 @@
 #include <httplib.h>
 
 #include "embeddings/CloudEmbeddingProvider.h"
+#include "util/ApiBase.h"
 
 #include <nlohmann/json.hpp>
 
@@ -20,57 +21,6 @@ namespace {
 constexpr const char* kDefaultApiBase = "https://api.openai.com/v1";
 constexpr const char* kDefaultModel = "text-embedding-3-small";
 constexpr std::size_t kDefaultDimensions = 1536;
-
-struct ParsedBase {
-  std::string origin;
-  std::string embeddingsPath;
-  std::string normalized;
-};
-
-ParsedBase parseApiBase(std::string base) {
-  while (!base.empty() && base.back() == '/') {
-    base.pop_back();
-  }
-  if (base.empty()) {
-    base = kDefaultApiBase;
-  }
-
-  const auto schemeEnd = base.find("://");
-  if (schemeEnd == std::string::npos) {
-    throw std::runtime_error(
-        "CloudEmbeddingProvider: embeddings.api_base must be an absolute "
-        "http(s) URL (got \"" +
-        base + "\")");
-  }
-  const std::string scheme = base.substr(0, schemeEnd);
-  if (scheme != "http" && scheme != "https") {
-    throw std::runtime_error(
-        "CloudEmbeddingProvider: embeddings.api_base must use http or https "
-        "(got scheme \"" +
-        scheme + "\")");
-  }
-  const std::string rest = base.substr(schemeEnd + 3);
-  if (rest.empty()) {
-    throw std::runtime_error(
-        "CloudEmbeddingProvider: embeddings.api_base has no host (got \"" +
-        base + "\")");
-  }
-  const auto slash = rest.find('/');
-  const std::string hostport =
-      slash == std::string::npos ? rest : rest.substr(0, slash);
-  const std::string pathPrefix =
-      slash == std::string::npos ? std::string() : rest.substr(slash);
-  if (hostport.empty()) {
-    throw std::runtime_error(
-        "CloudEmbeddingProvider: embeddings.api_base has no host (got \"" +
-        base + "\")");
-  }
-  ParsedBase out;
-  out.origin = scheme + "://" + hostport;
-  out.embeddingsPath = pathPrefix + "/embeddings";
-  out.normalized = base;
-  return out;
-}
 }  // namespace
 
 CloudEmbeddingProvider::CloudEmbeddingProvider(const std::string& apiKeyEnvVar,
@@ -87,9 +37,10 @@ CloudEmbeddingProvider::CloudEmbeddingProvider(const std::string& apiKeyEnvVar,
     apiKey_ = key;
   }
 
-  const auto parsed = parseApiBase(std::move(apiBase));
+  const auto parsed = util::parseApiBase(std::move(apiBase), kDefaultApiBase,
+                                         "CloudEmbeddingProvider: embeddings.api_base");
   origin_ = parsed.origin;
-  embeddingsPath_ = parsed.embeddingsPath;
+  embeddingsPath_ = parsed.pathPrefix + "/embeddings";
   apiBase_ = parsed.normalized;
   model_ = model.empty() ? kDefaultModel : std::move(model);
   dimensions_ = dimensions == 0 ? kDefaultDimensions : dimensions;
