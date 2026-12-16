@@ -228,7 +228,9 @@ as appropriate for anything else:
 - `POST /api/agent/sessions`
 - `GET  /api/agent/sessions` — Chat history: `{sessions:[{id,title,createdAt,updatedAt}]}`
 - `GET /api/agent/sessions/{id}`
-- `GET /api/agent/sessions/{id}/stream` — SSE; `?after=` skips events already seen
+- `GET /api/agent/sessions/{id}/stream` — SSE; `?after=` skips events already seen.
+  The newest assistant reply is sent again, under its own `id`, whenever it
+  changes, including once on connect when it is before `after`.
 - `POST /api/agent/sessions/{id}/messages`
 - `POST /api/agent/sessions/{id}/cancel`
 - `POST /api/agent/sessions/{id}/title` with `{title}` — Chat only

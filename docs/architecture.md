@@ -317,7 +317,7 @@ flowchart LR
     md["markdown body"] --> wl["rewriteWikiLinksToMarkdownLinks<br/>[[target|label]] → [label](d/target)<br/>outside code"]
     wl --> yt["rewriteYouTubeEmbeds<br/>URL → ![](youtube-embed:ID)"]
     yt --> md4c["md4c → HTML<br/>NOHTMLBLOCKS / NOHTMLSPANS"]
-    md4c --> sub["post-substitution<br/>youtube-embed img → iframe<br/>mermaid code → pre.mermaid<br/>query code → pre.query"]
+    md4c --> sub["post-substitution<br/>youtube-embed img → iframe<br/>mermaid code → pre.mermaid<br/>query code → pre.query<br/>circuit code → iframe.circuit-embed<br/>latex / math code → div.math-display"]
     sub --> html["HTML in JSON response"]
     html --> client["browser: mermaid.js · Prism<br/>KaTeX · query-block.js → GET /api/query"]
 ```
