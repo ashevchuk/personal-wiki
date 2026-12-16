@@ -1,6 +1,7 @@
 #include "controllers/AgentRoutes.h"
 
 #include "auth/RequireAdmin.h"
+#include "llm/AgentStreamCursor.h"
 
 #include <drogon/HttpAppFramework.h>
 #include <drogon/HttpResponse.h>
@@ -346,32 +347,13 @@ void registerAgentRoutes(HttpAppFramework& app, AgentRuntime& agent) {
             [&agent, sessionId, after](ResponseStreamPtr stream) {
               auto shared = std::shared_ptr<ResponseStream>(std::move(stream));
               std::thread([&agent, sessionId, after, shared]() {
-                std::size_t sent = after;
-                std::string lastAssistantKey;
-                auto assistantKey = [](const AgentEvent& ev) {
-                  return ev.data.value("text", std::string()) +
-                         (ev.data.value("streaming", false) ? "|s" : "");
-                };
+                AgentStreamCursor cursor(after);
                 try {
                   while (true) {
                     const auto view = agent.view(sessionId);
                     if (!view) break;
-                    const auto& events = view->events;
-                    for (std::size_t i = sent; i < events.size(); ++i) {
+                    for (const std::size_t i : cursor.next(view->events)) {
                       if (!sendOnLoop(shared, formatSse(*view, i))) goto closed;
-                      if (events[i].type == "assistant") {
-                        lastAssistantKey = assistantKey(events[i]);
-                      }
-                    }
-                    sent = events.size();
-                    if (sent > 0 && events[sent - 1].type == "assistant") {
-                      const auto key = assistantKey(events[sent - 1]);
-                      if (key != lastAssistantKey) {
-                        if (!sendOnLoop(shared, formatSse(*view, sent - 1))) {
-                          goto closed;
-                        }
-                        lastAssistantKey = key;
-                      }
                     }
                     if (view->status != "running") break;
                     const auto gen = agent.generation(sessionId);

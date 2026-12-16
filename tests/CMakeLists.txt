@@ -21,6 +21,7 @@ add_executable(unit_tests
   unit/McpAttachmentsTest.cpp
   unit/McpDocumentsTest.cpp
   unit/ApiBaseTest.cpp
+  unit/AgentStreamCursorTest.cpp
   unit/MarkdownProseTest.cpp
   unit/Base64Test.cpp
   unit/SecureRandomTest.cpp

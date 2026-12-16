@@ -12,6 +12,9 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 - Random bytes also come from `/dev/urandom` when a seccomp filter blocks
   `getrandom()` with `EPERM`, as some container runtimes do.
+- Chat and Draft: a finished reply no longer keeps its streaming cursor
+  when the reply's last update and the end of the run reach the live
+  stream together.
 
 ## [0.26.1] - 2026-12-15
 

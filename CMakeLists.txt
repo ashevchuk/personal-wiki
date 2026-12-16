@@ -133,6 +133,7 @@ add_library(wikicore STATIC
   src/embeddings/EmbeddingProviderFactory.cpp
   src/embeddings/EmbeddingChunks.cpp
   src/llm/AgentRuntime.cpp
+  src/llm/AgentStreamCursor.cpp
   src/llm/RemoteAgentRuntime.cpp
   src/llm/ChatStreamParser.cpp
   src/llm/ResponsesStreamParser.cpp
