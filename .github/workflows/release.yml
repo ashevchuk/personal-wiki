@@ -94,17 +94,30 @@ jobs:
       - name: Install qemu-user
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qemu-user
 
+      # vcpkg's ABI hash covers the compiler only as the SHA1 of the
+      # cross/<triplet>/c++ wrapper script, not of zig itself, so the zig
+      # version has to be part of every cache key.
+      - name: Read the zig version
+        id: zig
+        run: |
+          version=$(sed -n 's/^ARG ZIG_VERSION=//p' cross/Dockerfile.builder)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::no ARG ZIG_VERSION=X.Y.Z in cross/Dockerfile.builder (got '$version')"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       # A saved cache never changes, so its key ends with a hash of the
-      # package names, which vcpkg derives from everything that affects a
-      # build (compiler included). Restore takes the newest match.
+      # package names, which vcpkg derives from each package's ABI inputs.
+      # Restore takes the newest match. The last restore key reuses packages
+      # across vcpkg.json/cross/ changes for the same zig: vcpkg picks
+      # archives by ABI hash, so stale ones are ignored.
       - name: Restore vcpkg packages
         id: vcpkg-cache
         uses: actions/cache/restore@v6
         with:
           path: .cache/vcpkg-archives
-          key: release-vcpkg-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json', 'cross/**') }}-
+          key: release-vcpkg-${{ matrix.triplet }}-zig${{ steps.zig.outputs.version }}-${{ hashFiles('vcpkg.json', 'cross/**') }}-
           restore-keys: |
-            release-vcpkg-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json', 'cross/**') }}-
+            release-vcpkg-${{ matrix.triplet }}-zig${{ steps.zig.outputs.version }}-${{ hashFiles('vcpkg.json', 'cross/**') }}-
+            release-vcpkg-${{ matrix.triplet }}-zig${{ steps.zig.outputs.version }}-
 
       # No --local-embeddings/--cloud-embeddings here -- CMakeLists.txt's
       # WIKI_ENABLE_LOCAL_EMBEDDINGS/WIKI_ENABLE_CLOUD_EMBEDDINGS default
