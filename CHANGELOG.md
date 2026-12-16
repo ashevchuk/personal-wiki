@@ -8,6 +8,8 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+## [0.26.2] - 2026-12-16
+
 ### Fixed
 
 - Random bytes also come from `/dev/urandom` when a seccomp filter blocks
