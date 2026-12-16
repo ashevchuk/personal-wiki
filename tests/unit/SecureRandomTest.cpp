@@ -6,7 +6,6 @@
 #include <vector>
 
 #include "util/SecureRandom.h"
-#include "util/SecureRandomInternal.h"
 
 using namespace wikicore::util;
 
@@ -17,6 +16,11 @@ struct MockStep {
   int error;
   unsigned char value;
 };
+
+// The system calls are plain function pointers, so the fakes reach the
+// test's source through this pointer; it is set for one source's lifetime.
+class FakeRandomSource;
+FakeRandomSource* g_source = nullptr;
 
 class FakeRandomSource {
  public:
@@ -32,17 +36,22 @@ class FakeRandomSource {
   int readCalls = 0;
   int closeCalls = 0;
 
-  detail::SecureRandomOps ops() { return {this, getRandom, open, read, close}; }
+  FakeRandomSource() { g_source = this; }
+  ~FakeRandomSource() { g_source = nullptr; }
+  FakeRandomSource(const FakeRandomSource&) = delete;
+  FakeRandomSource& operator=(const FakeRandomSource&) = delete;
+
+  detail::SystemCalls ops() const { return {getRandom, open, read, close}; }
 
  private:
-  static FakeRandomSource& from(void* context) {
-    REQUIRE(context != nullptr);
-    return *static_cast<FakeRandomSource*>(context);
+  static FakeRandomSource& current() {
+    REQUIRE(g_source != nullptr);
+    return *g_source;
   }
 
-  static ssize_t getRandom(void* context, void* buffer, std::size_t length,
+  static ssize_t getRandom(void* buffer, std::size_t length,
                            unsigned int flags) {
-    auto& source = from(context);
+    auto& source = current();
 
     REQUIRE(flags == 0);
     REQUIRE(source.randomIndex < source.randomSteps.size());
@@ -59,8 +68,8 @@ class FakeRandomSource {
     return step.result;
   }
 
-  static int open(void* context, const char* path, int flags) {
-    auto& source = from(context);
+  static int open(const char* path, int flags) {
+    auto& source = current();
 
     REQUIRE(std::string(path) == "/dev/urandom");
     REQUIRE(flags != 0);
@@ -78,8 +87,8 @@ class FakeRandomSource {
     return static_cast<int>(step.result);
   }
 
-  static ssize_t read(void* context, int fd, void* buffer, std::size_t length) {
-    auto& source = from(context);
+  static ssize_t read(int fd, void* buffer, std::size_t length) {
+    auto& source = current();
 
     REQUIRE(fd == 42);
     REQUIRE(source.readIndex < source.readSteps.size());
@@ -98,8 +107,8 @@ class FakeRandomSource {
     return step.result;
   }
 
-  static int close(void* context, int fd) {
-    auto& source = from(context);
+  static int close(int fd) {
+    auto& source = current();
 
     REQUIRE(fd == 42);
     ++source.closeCalls;
@@ -119,7 +128,7 @@ TEST_CASE(
   source.openSteps = {{42, 0, 0}};
 
   unsigned char buffer[8]{};
-  detail::secureRandomBytesWithOps(buffer, sizeof(buffer), source.ops());
+  detail::secureRandomBytes(buffer, sizeof(buffer), source.ops());
 
   REQUIRE(source.openCalls == 1);
   REQUIRE(source.readCalls == 1);
@@ -127,6 +136,25 @@ TEST_CASE(
 
   for (const unsigned char byte : buffer) {
     REQUIRE(byte == 0x42);
+  }
+}
+
+TEST_CASE(
+    "SecureRandom falls back to /dev/urandom when seccomp blocks getrandom",
+    "[SecureRandom]") {
+  FakeRandomSource source;
+  source.randomSteps = {{-1, EPERM, 0}};
+  source.readSteps = {{8, 0, 0x44}};
+  source.openSteps = {{42, 0, 0}};
+
+  unsigned char buffer[8]{};
+  detail::secureRandomBytes(buffer, sizeof(buffer), source.ops());
+
+  REQUIRE(source.openCalls == 1);
+  REQUIRE(source.closeCalls == 1);
+
+  for (const unsigned char byte : buffer) {
+    REQUIRE(byte == 0x44);
   }
 }
 
@@ -141,7 +169,7 @@ TEST_CASE("SecureRandom preserves bytes already read before falling back",
   source.openSteps = {{42, 0, 0}};
 
   unsigned char buffer[8]{};
-  detail::secureRandomBytesWithOps(buffer, sizeof(buffer), source.ops());
+  detail::secureRandomBytes(buffer, sizeof(buffer), source.ops());
 
   REQUIRE(source.openCalls == 1);
   REQUIRE(source.closeCalls == 1);
@@ -163,7 +191,7 @@ TEST_CASE("SecureRandom retries getrandom after EINTR", "[SecureRandom]") {
   };
 
   unsigned char buffer[8]{};
-  detail::secureRandomBytesWithOps(buffer, sizeof(buffer), source.ops());
+  detail::secureRandomBytes(buffer, sizeof(buffer), source.ops());
 
   REQUIRE(source.randomIndex == 2);
   REQUIRE(source.openCalls == 0);
@@ -182,7 +210,7 @@ TEST_CASE("SecureRandom propagates unexpected getrandom errors",
   std::error_code error;
 
   try {
-    detail::secureRandomBytesWithOps(buffer, sizeof(buffer), source.ops());
+    detail::secureRandomBytes(buffer, sizeof(buffer), source.ops());
   } catch (const std::system_error& e) {
     error = e.code();
   }
@@ -202,7 +230,7 @@ TEST_CASE("SecureRandom propagates /dev/urandom open errors",
   std::error_code error;
 
   try {
-    detail::secureRandomBytesWithOps(buffer, sizeof(buffer), source.ops());
+    detail::secureRandomBytes(buffer, sizeof(buffer), source.ops());
   } catch (const std::system_error& e) {
     error = e.code();
   }
@@ -224,7 +252,7 @@ TEST_CASE("SecureRandom retries opening /dev/urandom after EINTR",
   source.readSteps = {{8, 0, 0x55}};
 
   unsigned char buffer[8]{};
-  detail::secureRandomBytesWithOps(buffer, sizeof(buffer), source.ops());
+  detail::secureRandomBytes(buffer, sizeof(buffer), source.ops());
 
   REQUIRE(source.openCalls == 2);
   REQUIRE(source.openIndex == 2);
@@ -247,7 +275,7 @@ TEST_CASE("SecureRandom handles partial reads from /dev/urandom",
   };
 
   unsigned char buffer[8]{};
-  detail::secureRandomBytesWithOps(buffer, sizeof(buffer), source.ops());
+  detail::secureRandomBytes(buffer, sizeof(buffer), source.ops());
 
   REQUIRE(source.readCalls == 2);
   REQUIRE(source.closeCalls == 1);
@@ -272,7 +300,7 @@ TEST_CASE("SecureRandom retries reading /dev/urandom after EINTR",
   };
 
   unsigned char buffer[8]{};
-  detail::secureRandomBytesWithOps(buffer, sizeof(buffer), source.ops());
+  detail::secureRandomBytes(buffer, sizeof(buffer), source.ops());
 
   REQUIRE(source.readCalls == 2);
   REQUIRE(source.closeCalls == 1);
@@ -292,14 +320,14 @@ TEST_CASE("SecureRandom rejects an empty /dev/urandom read result",
   unsigned char buffer[8]{};
 
   REQUIRE_THROWS_AS(
-      detail::secureRandomBytesWithOps(buffer, sizeof(buffer), source.ops()),
+      detail::secureRandomBytes(buffer, sizeof(buffer), source.ops()),
       std::runtime_error);
 
   REQUIRE(source.readCalls == 1);
   REQUIRE(source.closeCalls == 1);
 }
 
-TEST_CASE("SecureRandom closes /dev/urandom after a read error",
+TEST_CASE("SecureRandom propagates /dev/urandom read errors and closes it",
           "[SecureRandom]") {
   FakeRandomSource source;
   source.randomSteps = {{-1, ENOSYS, 0}};
@@ -310,7 +338,7 @@ TEST_CASE("SecureRandom closes /dev/urandom after a read error",
   std::error_code error;
 
   try {
-    detail::secureRandomBytesWithOps(buffer, sizeof(buffer), source.ops());
+    detail::secureRandomBytes(buffer, sizeof(buffer), source.ops());
   } catch (const std::system_error& e) {
     error = e.code();
   }
@@ -327,28 +355,8 @@ TEST_CASE("SecureRandom rejects an empty getrandom result", "[SecureRandom]") {
   unsigned char buffer[8]{};
 
   REQUIRE_THROWS_AS(
-      detail::secureRandomBytesWithOps(buffer, sizeof(buffer), source.ops()),
+      detail::secureRandomBytes(buffer, sizeof(buffer), source.ops()),
       std::runtime_error);
 
   REQUIRE(source.openCalls == 0);
-}
-
-TEST_CASE("SecureRandom propagates /dev/urandom read errors",
-          "[SecureRandom]") {
-  FakeRandomSource source;
-  source.randomSteps = {{-1, ENOSYS, 0}};
-  source.openSteps = {{42, 0, 0}};
-  source.readSteps = {{-1, EIO, 0}};
-
-  unsigned char buffer[8]{};
-  std::error_code error;
-
-  try {
-    detail::secureRandomBytesWithOps(buffer, sizeof(buffer), source.ops());
-  } catch (const std::system_error& e) {
-    error = e.code();
-  }
-
-  REQUIRE(error == std::error_code(EIO, std::generic_category()));
-  REQUIRE(source.closeCalls == 1);
 }

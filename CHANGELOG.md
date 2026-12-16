@@ -8,6 +8,11 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+### Fixed
+
+- Random bytes also come from `/dev/urandom` when a seccomp filter blocks
+  `getrandom()` with `EPERM`, as some container runtimes do.
+
 ## [0.26.1] - 2026-12-15
 
 ### Fixed
