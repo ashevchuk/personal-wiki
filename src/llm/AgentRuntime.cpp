@@ -959,6 +959,7 @@ std::optional<AgentSessionView> AgentRuntime::view(const std::string& sessionId)
   out.status = it->second->status;
   out.events = it->second->events;
   out.draft = it->second->draft;
+  out.gen = it->second->gen;
   return out;
 }
 

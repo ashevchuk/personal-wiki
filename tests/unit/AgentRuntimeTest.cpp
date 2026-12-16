@@ -17,6 +17,7 @@
 #include <condition_variable>
 #include <filesystem>
 #include <mutex>
+#include <future>
 #include <thread>
 
 namespace fs = std::filesystem;
@@ -636,6 +637,68 @@ TEST_CASE("AgentRuntime: waitGeneration wakes when a delta arrives", "[AgentRunt
   REQUIRE(sawPartial);
   const auto view = waitDone(agent, id);
   REQUIRE(view.status == "done");
+}
+
+TEST_CASE("AgentRuntime: a view's generation covers exactly the events in it",
+          "[AgentRuntime]") {
+  TempEnv env;
+  index::Database db(env.dbPath());
+  db.migrate();
+  index::IndexUpdater indexUpdater(db);
+  index::SnapshotStore snapshots(db);
+  vault::VaultRepository repo(env.vaultRoot());
+  vault::DocumentService documents(repo, indexUpdater, snapshots);
+  index::FtsSearch search(db);
+  index::NavQueries nav(db);
+
+  // Streams "Hel", then holds the reply until the test releases it.
+  class GatedClient : public llm::ChatClient {
+   public:
+    std::promise<void> release;
+    llm::ChatCompletion complete(const std::vector<llm::ChatMessage>&,
+                                 const nlohmann::json&,
+                                 const llm::ChatDeltaFn& onDelta) override {
+      if (onDelta) onDelta("Hel");
+      release.get_future().wait();
+      llm::ChatCompletion out;
+      out.content = "Hello";
+      return out;
+    }
+  };
+
+  GatedClient chat;
+  // Opens the gate on every exit, so a failed REQUIRE cannot leave the
+  // agent thread (which the runtime joins) waiting forever.
+  struct OpenOnExit {
+    std::promise<void>& gate;
+    bool opened = false;
+    void open() {
+      if (!opened) gate.set_value();
+      opened = true;
+    }
+    ~OpenOnExit() { open(); }
+  };
+  llm::AgentRuntime agent(search, documents, nav, indexUpdater, nullptr, &chat);
+  OpenOnExit gate{chat.release};
+  llm::AgentDocumentSnapshot snap;
+  const std::string id = agent.start("say hello", snap);
+
+  std::optional<llm::AgentSessionView> mid;
+  for (int i = 0; i < 100 && !(mid && mid->events.size() >= 2); ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    mid = agent.view(id);
+  }
+  REQUIRE(mid);
+  REQUIRE(mid->events.back().type == "assistant");
+  REQUIRE_FALSE(agent.waitGeneration(id, mid->gen, std::chrono::milliseconds(0)));
+
+  // Everything after the view (the final reply, `done`) lands before the
+  // caller waits; waiting on the view's generation must not miss it.
+  gate.open();
+  const auto finished = waitDone(agent, id);
+  REQUIRE(agent.waitGeneration(id, mid->gen, std::chrono::milliseconds(0)));
+  REQUIRE(finished.gen != mid->gen);
+  REQUIRE_FALSE(agent.waitGeneration(id, finished.gen, std::chrono::milliseconds(0)));
 }
 
 TEST_CASE("AgentRuntime: startChat uses the chat system prompt and omits write tools",

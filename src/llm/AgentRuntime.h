@@ -69,6 +69,9 @@ struct AgentSessionView {
   std::string status;  // running | done | error | cancelled
   std::vector<AgentEvent> events;
   std::optional<AgentDraft> draft;
+  // The session's generation when these events were read, for
+  // waitGeneration: waiting on it cannot miss a change made after the read.
+  std::uint64_t gen = 0;
 };
 
 // In-memory agent sessions (editor Draft, or floating vault Chat).

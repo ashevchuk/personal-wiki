@@ -356,8 +356,7 @@ void registerAgentRoutes(HttpAppFramework& app, AgentRuntime& agent) {
                       if (!sendOnLoop(shared, formatSse(*view, i))) goto closed;
                     }
                     if (view->status != "running") break;
-                    const auto gen = agent.generation(sessionId);
-                    if (!agent.waitGeneration(sessionId, gen, std::chrono::seconds(15))) {
+                    if (!agent.waitGeneration(sessionId, view->gen, std::chrono::seconds(15))) {
                       if (!sendOnLoop(shared, ": keepalive\n\n")) break;
                     }
                   }

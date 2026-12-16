@@ -15,6 +15,9 @@ binaries — check a running/built copy with `wiki-server --version` or
 - Chat and Draft: a finished reply no longer keeps its streaming cursor
   when the reply's last update and the end of the run reach the live
   stream together.
+- Chat and Draft: a change made while the live stream was between reading
+  the session and starting to wait no longer goes unseen for up to 15
+  seconds (for example, Stop staying visible after the reply ended).
 
 ## [0.26.1] - 2026-12-15
 
