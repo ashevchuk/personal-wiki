@@ -291,6 +291,68 @@ window.WikiCommon = (function () {
     });
   }
 
+  // Reads a text/event-stream body to its end, calling onEvent(ev, id) for
+  // each event: ev is {type, data}, data the parsed JSON (or {text} when it
+  // is not JSON), id the numeric event id or undefined without one.
+  function readSse(reader, onEvent) {
+    var decoder = new TextDecoder();
+    var buf = "";
+    var eventType = "";
+    var dataLines = [];
+    var id = "";
+    function flush() {
+      if (!dataLines.length && !eventType) {
+        eventType = "";
+        id = "";
+        return;
+      }
+      var dataStr = dataLines.join("\n");
+      var data = {};
+      try {
+        data = JSON.parse(dataStr);
+      } catch (e) {
+        data = { text: dataStr };
+      }
+      var index = id === "" ? undefined : parseInt(id, 10);
+      onEvent({ type: eventType || "message", data: data }, isNaN(index) ? undefined : index);
+      eventType = "";
+      dataLines = [];
+      id = "";
+    }
+    function consume(chunk) {
+      buf += chunk;
+      var idx;
+      while ((idx = buf.indexOf("\n")) >= 0) {
+        var line = buf.slice(0, idx);
+        buf = buf.slice(idx + 1);
+        if (line.charAt(line.length - 1) === "\r") line = line.slice(0, -1);
+        if (line === "") {
+          flush();
+          continue;
+        }
+        if (line.charAt(0) === ":") continue;
+        var colon = line.indexOf(":");
+        var field = colon === -1 ? line : line.slice(0, colon);
+        var value = colon === -1 ? "" : line.slice(colon + 1);
+        if (value.charAt(0) === " ") value = value.slice(1);
+        if (field === "event") eventType = value;
+        else if (field === "data") dataLines.push(value);
+        else if (field === "id") id = value;
+      }
+    }
+    function pump() {
+      return reader.read().then(function (res) {
+        if (res.done) {
+          if (buf) consume("\n");
+          return;
+        }
+        consume(decoder.decode(res.value, { stream: true }));
+        return pump();
+      });
+    }
+    return pump();
+  }
+
   return {
     basePath: basePath,
     getCookie: getCookie,
@@ -305,5 +367,6 @@ window.WikiCommon = (function () {
     unescapeWikiMarkdown: unescapeWikiMarkdown,
     wikiBodyToEditor: wikiBodyToEditor,
     wikiBodyFromEditor: wikiBodyFromEditor,
+    readSse: readSse,
   };
 })();
