@@ -98,6 +98,42 @@ std::string substituteYouTubeEmbeds(std::string html) {
   return out;
 }
 
+// Replaces each `<pre><code class="language-LANG">CONTENT</code></pre>` that
+// md4c-html emits for a fenced block with `before + CONTENT + after`.
+// CONTENT stays HTML-escaped as md4c wrote it. A block without its close
+// marker (md4c always closes what it opens) and everything after it stay
+// as they are rather than guessing at a malformed match.
+std::string replaceFencedBlocks(const std::string& html, std::string_view lang,
+                                std::string_view before, std::string_view after) {
+  const std::string openMarker = "<pre><code class=\"language-" + std::string(lang) + "\">";
+  constexpr std::string_view kCloseMarker = "</code></pre>";
+
+  std::string out;
+  out.reserve(html.size());
+  size_t pos = 0;
+  while (true) {
+    const size_t open = html.find(openMarker, pos);
+    if (open == std::string::npos) {
+      out.append(html, pos, std::string::npos);
+      break;
+    }
+    out.append(html, pos, open - pos);
+
+    const size_t contentStart = open + openMarker.size();
+    const size_t close = html.find(kCloseMarker, contentStart);
+    if (close == std::string::npos) {
+      out.append(html, open, std::string::npos);
+      break;
+    }
+
+    out.append(before);
+    out.append(html, contentStart, close - contentStart);
+    out.append(after);
+    pos = close + kCloseMarker.size();
+  }
+  return out;
+}
+
 // Swaps a fenced code block md4c rendered with the `mermaid` info-string
 // (` ```mermaid ... ``` `) for the shape mermaid.js's default `pre.mermaid`
 // selector actually looks for. md4c-html's render_open_code_block()
@@ -111,44 +147,11 @@ std::string substituteYouTubeEmbeds(std::string html) {
 // substituteYouTubeEmbeds above, on a completely disjoint HTML shape.
 // The (already-escaped) content is copied through untouched — the
 // browser decodes HTML entities via .textContent before mermaid.js ever
-// reads it, so no unescaping belongs here. Requires an EXACT
-// `class="language-mermaid"` match (nothing appended after `mermaid` in
-// the fence's info string, e.g. not ` ```mermaid live `); anything else
-// falls through unchanged and renders as an ordinary code block rather
-// than guessing at a partial match.
+// reads it, so no unescaping belongs here. md4c puts only the info
+// string's first word in the class, so ` ```mermaid live ` matches too;
+// any other language (` ```Mermaid `) renders as an ordinary code block.
 std::string substituteMermaidBlocks(std::string html) {
-  constexpr std::string_view kOpenMarker = "<pre><code class=\"language-mermaid\">";
-  constexpr std::string_view kOpenReplacement = "<pre class=\"mermaid\">";
-  constexpr std::string_view kCloseMarker = "</code></pre>";
-  constexpr std::string_view kCloseReplacement = "</pre>";
-
-  std::string out;
-  out.reserve(html.size());
-  size_t pos = 0;
-  while (true) {
-    const size_t open = html.find(kOpenMarker, pos);
-    if (open == std::string::npos) {
-      out.append(html, pos, std::string::npos);
-      break;
-    }
-    out.append(html, pos, open - pos);
-
-    const size_t contentStart = open + kOpenMarker.size();
-    const size_t close = html.find(kCloseMarker, contentStart);
-    if (close == std::string::npos) {
-      // Shouldn't happen -- md4c always closes what it opens -- but
-      // degrade to leaving the rest of the document untouched rather
-      // than guessing at a malformed match.
-      out.append(html, open, std::string::npos);
-      break;
-    }
-
-    out.append(kOpenReplacement);
-    out.append(html, contentStart, close - contentStart);
-    out.append(kCloseReplacement);
-    pos = close + kCloseMarker.size();
-  }
-  return out;
+  return replaceFencedBlocks(html, "mermaid", "<pre class=\"mermaid\">", "</pre>");
 }
 
 // Same technique as substituteMermaidBlocks immediately above, for
@@ -166,35 +169,7 @@ std::string substituteMermaidBlocks(std::string html) {
 // document must re-run on every view anyway, not freeze at save time,
 // for it to be useful as a live index/dashboard rather than a snapshot.
 std::string substituteQueryBlocks(std::string html) {
-  constexpr std::string_view kOpenMarker = "<pre><code class=\"language-query\">";
-  constexpr std::string_view kOpenReplacement = "<pre class=\"query\">";
-  constexpr std::string_view kCloseMarker = "</code></pre>";
-  constexpr std::string_view kCloseReplacement = "</pre>";
-
-  std::string out;
-  out.reserve(html.size());
-  size_t pos = 0;
-  while (true) {
-    const size_t open = html.find(kOpenMarker, pos);
-    if (open == std::string::npos) {
-      out.append(html, pos, std::string::npos);
-      break;
-    }
-    out.append(html, pos, open - pos);
-
-    const size_t contentStart = open + kOpenMarker.size();
-    const size_t close = html.find(kCloseMarker, contentStart);
-    if (close == std::string::npos) {
-      out.append(html, open, std::string::npos);
-      break;
-    }
-
-    out.append(kOpenReplacement);
-    out.append(html, contentStart, close - contentStart);
-    out.append(kCloseReplacement);
-    pos = close + kCloseMarker.size();
-  }
-  return out;
+  return replaceFencedBlocks(html, "query", "<pre class=\"query\">", "</pre>");
 }
 
 // Swaps a ```circuit fenced block for a view-only, non-interactive
@@ -229,8 +204,6 @@ std::string substituteQueryBlocks(std::string html) {
 // since they're plain ASCII with no such characters, unaffected by that
 // decoder gap.
 std::string substituteCircuitBlocks(std::string html) {
-  constexpr std::string_view kOpenMarker = "<pre><code class=\"language-circuit\">";
-  constexpr std::string_view kCloseMarker = "</code></pre>";
   // Relative, no leading slash: resolved against shell.html's own
   // dynamically-injected <base> tag, same reasoning as mermaid-render.js's
   // own script.src assignment (see that file's comment) — a leading
@@ -239,70 +212,23 @@ std::string substituteCircuitBlocks(std::string html) {
   constexpr std::string_view kViewerUrl =
       "js/circuitjs1/circuitjs.html?hideSidebar=true&amp;hideMenu=true"
       "&amp;hideInfoBox=true&amp;editable=false&amp;running=true";
-
-  std::string out;
-  out.reserve(html.size());
-  size_t pos = 0;
-  while (true) {
-    const size_t open = html.find(kOpenMarker, pos);
-    if (open == std::string::npos) {
-      out.append(html, pos, std::string::npos);
-      break;
-    }
-    out.append(html, pos, open - pos);
-
-    const size_t contentStart = open + kOpenMarker.size();
-    const size_t close = html.find(kCloseMarker, contentStart);
-    if (close == std::string::npos) {
-      out.append(html, open, std::string::npos);
-      break;
-    }
-
-    // tabindex="-1": this iframe was never meant to be a tab-order stop
-    // (editable=false, nothing inside it to interact with) -- removing
-    // it from focusability is what actually suppresses Chromium's
-    // native focused-frame indicator on click. A plain CSS
-    // `outline: none` on .circuit-embed does NOT fully suppress it on
-    // its own.
-    out.append("<iframe class=\"circuit-embed\" tabindex=\"-1\" src=\"")
-        .append(kViewerUrl)
-        .append("\" data-circuit-xml=\"")
-        .append(html, contentStart, close - contentStart)
-        .append("\" loading=\"lazy\"></iframe>");
-    pos = close + kCloseMarker.size();
-  }
-  return out;
+  // tabindex="-1": this iframe was never meant to be a tab-order stop
+  // (editable=false, nothing inside it to interact with) -- removing
+  // it from focusability is what actually suppresses Chromium's
+  // native focused-frame indicator on click. A plain CSS
+  // `outline: none` on .circuit-embed does NOT fully suppress it on
+  // its own.
+  const std::string before = "<iframe class=\"circuit-embed\" tabindex=\"-1\" src=\"" +
+                             std::string(kViewerUrl) + "\" data-circuit-xml=\"";
+  return replaceFencedBlocks(html, "circuit", before, "\" loading=\"lazy\"></iframe>");
 }
 
 // ```latex and ```math fences become a display-math placeholder that
 // static/js/math-render.js typesets with KaTeX; content stays HTML-escaped
 // for the same reason as in substituteMermaidBlocks.
 std::string substituteMathBlocks(std::string html) {
-  constexpr std::string_view kCloseMarker = "</code></pre>";
-  for (const std::string_view openMarker : {std::string_view("<pre><code class=\"language-latex\">"),
-                                            std::string_view("<pre><code class=\"language-math\">")}) {
-    std::string out;
-    out.reserve(html.size());
-    size_t pos = 0;
-    while (true) {
-      const size_t open = html.find(openMarker, pos);
-      if (open == std::string::npos) {
-        out.append(html, pos, std::string::npos);
-        break;
-      }
-      out.append(html, pos, open - pos);
-      const size_t contentStart = open + openMarker.size();
-      const size_t close = html.find(kCloseMarker, contentStart);
-      if (close == std::string::npos) {
-        out.append(html, open, std::string::npos);
-        break;
-      }
-      out.append("<div class=\"math-display\">");
-      out.append(html, contentStart, close - contentStart);
-      out.append("</div>");
-      pos = close + kCloseMarker.size();
-    }
-    html = std::move(out);
+  for (const std::string_view lang : {"latex", "math"}) {
+    html = replaceFencedBlocks(html, lang, "<div class=\"math-display\">", "</div>");
   }
   return html;
 }

@@ -203,3 +203,40 @@ TEST_CASE("renderMarkdownToHtml: ```latex and ```math fences become display math
   REQUIRE(html.find("<div class=\"math-display\">a&lt;b\n</div>") != std::string::npos);
   REQUIRE(html.find("<pre><code class=\"language-tex\">") != std::string::npos);
 }
+
+TEST_CASE("renderMarkdownToHtml: adjacent fenced blocks of every substituted kind",
+          "[MarkdownRenderer]") {
+  const std::string html = renderMarkdownToHtml(
+      "```query\na\"&\n```\n"
+      "```mermaid\n<b>\n```\n"
+      "```latex\nc\n```\n"
+      "```circuit\nr 1 \"2\"\n```\n"
+      "```math\ne\n```\n"
+      "```mermaid\n```\n");
+  REQUIRE(html ==
+          "<pre class=\"query\">a&quot;&amp;\n</pre>\n"
+          "<pre class=\"mermaid\">&lt;b&gt;\n</pre>\n"
+          "<div class=\"math-display\">c\n</div>\n"
+          "<iframe class=\"circuit-embed\" tabindex=\"-1\" "
+          "src=\"js/circuitjs1/circuitjs.html?hideSidebar=true&amp;hideMenu=true"
+          "&amp;hideInfoBox=true&amp;editable=false&amp;running=true\" "
+          "data-circuit-xml=\"r 1 &quot;2&quot;\n\" loading=\"lazy\"></iframe>\n"
+          "<div class=\"math-display\">e\n</div>\n"
+          "<pre class=\"mermaid\"></pre>\n");
+}
+
+TEST_CASE("renderMarkdownToHtml: the fence's first info word picks the substitution",
+          "[MarkdownRenderer]") {
+  const std::string html = renderMarkdownToHtml(
+      "```mermaid live\nx\n```\n\n```Query\ny\n```\n\n"
+      "```text\n<pre><code class=\"language-mermaid\">z</code></pre>\n```\n\n"
+      "```mathx\nw\n```\n");
+  REQUIRE(html.find("<pre class=\"mermaid\">x\n</pre>") != std::string::npos);
+  REQUIRE(html.find("<pre><code class=\"language-mathx\">w\n</code></pre>") !=
+          std::string::npos);
+  REQUIRE(html.find("<pre class=\"query\">") == std::string::npos);
+  REQUIRE(html.find("<pre><code class=\"language-Query\">y\n</code></pre>") !=
+          std::string::npos);
+  REQUIRE(html.find("&lt;pre&gt;&lt;code class=&quot;language-mermaid&quot;&gt;z") !=
+          std::string::npos);
+}
