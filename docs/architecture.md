@@ -402,8 +402,9 @@ flowchart TB
 `wiki-mcp` speaks JSON-RPC 2.0 directly (`src/mcp/McpServer.cpp`, no MCP
 library). Notifications (no `id`) never get a response. Attachment reads
 on both transports go through `core/McpAttachments` (visibility, content
-kind, text slicing, the stdio `dest_path` copy). It never rescans the
-vault; run `wiki-server` (or `--reindex`) to keep the index current.
+kind, text slicing, the stdio `dest_path` copy); `get_document` on both
+transports, and the agents' id-or-path lookup, through `core/McpDocuments`.
+`wiki-mcp` never rescans the vault; run `wiki-server` (or `--reindex`) to keep the index current.
 
 ### Remote MCP transport (HTTP)
 

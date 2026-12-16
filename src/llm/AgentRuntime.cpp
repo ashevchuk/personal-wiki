@@ -1,5 +1,6 @@
 #include "llm/AgentRuntime.h"
 
+#include "core/McpDocuments.h"
 #include "index/FtsSearch.h"
 #include "util/Excerpt.h"
 #include "util/Time.h"
@@ -1312,21 +1313,7 @@ std::string AgentRuntime::executeTool(Session& session, const std::string& name,
       throw std::runtime_error("missing id_or_path");
     }
     const std::string idOrPath = args["id_or_path"].get<std::string>();
-    auto tryGet = [&](const std::string& path) -> std::optional<vault::DocumentRecord> {
-      try {
-        return documents_.get(path);
-      } catch (const vault::DocumentNotFoundError&) {
-        return std::nullopt;
-      } catch (const vault::PathTraversalError&) {
-        return std::nullopt;
-      }
-    };
-    auto record = tryGet(idOrPath);
-    if (!record) {
-      if (const auto resolved = indexUpdater_.findPathByUuid(idOrPath)) {
-        record = tryGet(*resolved);
-      }
-    }
+    const auto record = mcp::findDocument(documents_, indexUpdater_, idOrPath);
     if (!record) {
       audit(name, idOrPath, false, "not found");
       throw std::runtime_error("document not found: " + idOrPath);
@@ -1344,18 +1331,7 @@ std::string AgentRuntime::executeTool(Session& session, const std::string& name,
     out += "\n";
     if (graph_) {
       if (const auto links = graph_->directLinks(record->path, /*includePrivate=*/true)) {
-        out += "Links: ";
-        for (size_t i = 0; i < links->outgoing.size(); ++i) {
-          if (i) out += ", ";
-          out += links->outgoing[i];
-        }
-        out += "\n";
-        out += "Backlinks: ";
-        for (size_t i = 0; i < links->incoming.size(); ++i) {
-          if (i) out += ", ";
-          out += links->incoming[i];
-        }
-        out += "\n";
+        out += mcp::linkLines(*links);
       }
     }
     out += "\n---\n\n";

@@ -1633,6 +1633,64 @@ def run_mcp_attachment_checks(admin, anon, csrf, mcp_auth, mcp_bin, sandbox):
           and private_list.get("isError") is True, f"replies={folder_list!r} {private_list!r}")
 
 
+def run_get_document_parity_checks(admin, anon, csrf, mcp_auth, mcp_bin, sandbox, vault):
+    """get_document returns the same text on both transports, by path and by
+    uuid, with tags, links, backlinks and attachments filled in."""
+    csrf_hdr = {"X-CSRF-Token": csrf}
+    for path, body, tags in (("parity/hub.md", "See [[parity/leaf]].\n", ["alpha", "beta"]),
+                             ("parity/leaf.md", "Leaf.\n", []),
+                             ("parity/fan.md", "Back to [[parity/hub]].\n", [])):
+        status, _, raw = admin.post_json(
+            "/api/documents", {"path": path, "title": path, "visibility": "public",
+                               "tags": tags, "body": body}, headers=csrf_hdr)
+        check(f"web admin creates {path}", status in (200, 201), f"got {status} body={raw[:200]!r}")
+    status, _, raw = admin.upload("/api/attachments/parity/hub.md", "note.txt", b"n\n",
+                                  headers=csrf_hdr)
+    check("web admin attaches note.txt to parity/hub.md", status in (200, 201), f"got {status}")
+    with open(os.path.join(vault, "parity", "hub.md"), encoding="utf-8") as f:
+        hub_id = next((line.split(":", 1)[1].strip().strip("'\"") for line in f
+                       if line.startswith("id:")), "")
+    check("parity/hub.md has an id in its front matter", len(hub_id) == 36, f"id={hub_id!r}")
+
+    def remote_text(id_or_path):
+        _, _, raw = anon.post_json(
+            "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                     "params": {"name": "get_document", "arguments": {"id_or_path": id_or_path}}},
+            headers=mcp_auth)
+        result = json.loads(raw).get("result") or {}
+        return result.get("isError"), (result.get("content") or [{}])[0].get("text", "")
+
+    lines = "".join(json.dumps({"jsonrpc": "2.0", "id": i, "method": "tools/call",
+                                "params": {"name": "get_document",
+                                           "arguments": {"id_or_path": arg}}}) + "\n"
+                    for i, arg in enumerate(("parity/hub.md", hub_id), start=1))
+    proc = subprocess.run([mcp_bin], cwd=sandbox, capture_output=True, text=True, timeout=30,
+                          input=lines)
+    stdio_texts = {}
+    for line in proc.stdout.splitlines():
+        msg = json.loads(line)
+        stdio_texts[msg.get("id")] = ((msg.get("result") or {}).get("content") or [{}])[0].get(
+            "text", "")
+
+    remote_error, by_path = remote_text("parity/hub.md")
+    check("remote get_document by path: tags, links, backlinks and attachments",
+          remote_error is False
+          and "Tags: alpha, beta\n" in by_path
+          and "Links: parity/leaf.md\n" in by_path
+          and "Backlinks: parity/fan.md\n" in by_path
+          and "parity/hub.assets/note.txt" in by_path
+          and by_path.endswith("\n---\n\nSee [[parity/leaf]].\n"), f"text={by_path!r}")
+    check("remote get_document by uuid returns the same text as by path",
+          remote_text(hub_id) == (False, by_path), f"text={remote_text(hub_id)!r}")
+    check("stdio get_document returns the same text as remote, by path and by uuid",
+          stdio_texts.get(1) == by_path and stdio_texts.get(2) == by_path,
+          f"stdio={stdio_texts!r} stderr={proc.stderr[-300:]!r}")
+    missing_error, missing = remote_text("parity/none.md")
+    check("remote get_document of a missing document is a tool error naming it",
+          missing_error is True and missing == "document not found: parity/none.md",
+          f"text={missing!r}")
+
+
 def run_mcp_move_checks(admin, anon, csrf, mcp_auth, mcp_bin, sandbox):
     """move_document on both transports: the document, its attachments and
     inbound links move together, and no move may rewrite a skill."""
@@ -2889,6 +2947,7 @@ def run_checks(sandbox, vault, server_bin):
     run_mcp_skills_checks(admin, anon, csrf, mcp_auth, mcp_bin, sandbox, vault)
     run_mcp_input_checks(anon, admin, csrf, mcp_token, mcp_bin, sandbox)
     run_mcp_attachment_checks(admin, anon, csrf, mcp_auth, mcp_bin, sandbox)
+    run_get_document_parity_checks(admin, anon, csrf, mcp_auth, mcp_bin, sandbox, vault)
     run_mcp_move_checks(admin, anon, csrf, mcp_auth, mcp_bin, sandbox)
     run_mcp_skill_write_checks(admin, anon, csrf, mcp_auth, mcp_bin, sandbox)
     run_skill_move_checks(admin, anon, csrf, mcp_auth)

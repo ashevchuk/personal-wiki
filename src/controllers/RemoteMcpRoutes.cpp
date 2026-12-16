@@ -2,6 +2,7 @@
 
 #include "controllers/RemoteMcpGate.h"
 #include "core/McpAttachments.h"
+#include "core/McpDocuments.h"
 #include "core/McpProtocol.h"
 #include "core/McpSkills.h"
 #include "core/wikicore.h"
@@ -492,63 +493,10 @@ Json::Value handleGetDocument(DocumentService& documents, AttachmentService& att
   }
   const std::string idOrPath = args["id_or_path"].asString();
 
-  auto tryGet = [&](const std::string& path) -> std::optional<DocumentRecord> {
-    try {
-      return documents.get(path);
-    } catch (const DocumentNotFoundError&) {
-      return std::nullopt;
-    } catch (const PathTraversalError&) {
-      return std::nullopt;
-    }
-  };
-
-  auto record = tryGet(idOrPath);
-  if (!record) {
-    if (const auto resolvedPath = indexUpdater.findPathByUuid(idOrPath)) {
-      record = tryGet(*resolvedPath);
-    }
-  }
-  if (!record || (record->frontMatter.visibility != "public" && !kIncludePrivate)) {
-    return toolTextResult("document not found: " + idOrPath, true);
-  }
-
-  std::string out;
-  out += "Path: " + record->path + "\n";
-  out += "Title: " + record->frontMatter.title + "\n";
-  out += "Tags: ";
-  for (size_t i = 0; i < record->frontMatter.tags.size(); ++i) {
-    if (i) out += ", ";
-    out += record->frontMatter.tags[i];
-  }
-  out += "\n";
-  out += "Visibility: " + record->frontMatter.visibility + "\n";
-  out += "Type: " + record->frontMatter.type + "\n";
-  out += "Updated: " + record->frontMatter.updated + "\n";
-  const FrontMatter& fm = record->frontMatter;
-  out += scheduleSummary(fm.type, fm.due, fm.recur, fm.done, localTodayIso());
-
-  // Same one-hop-both-directions shape as the stdio transport's
-  // get_document (McpServer.cpp) -- kept in sync by hand, see this file's
-  // own header comment on why this is a separate implementation.
-  if (const auto links = graph.directLinks(record->path, kIncludePrivate)) {
-    out += "Links: ";
-    for (size_t i = 0; i < links->outgoing.size(); ++i) {
-      if (i) out += ", ";
-      out += links->outgoing[i];
-    }
-    out += "\n";
-    out += "Backlinks: ";
-    for (size_t i = 0; i < links->incoming.size(); ++i) {
-      if (i) out += ", ";
-      out += links->incoming[i];
-    }
-    out += "\n";
-  }
-  out += mcp::attachmentsLine(mcp::listAttachmentsOf(attachments, record->path));
-
-  out += "\n---\n\n";
-  out += record->body;
-  return toolTextResult(out);
+  const auto text = mcp::getDocumentText(documents, attachments, indexUpdater, graph, idOrPath,
+                                         kIncludePrivate);
+  if (!text) return toolTextResult("document not found: " + idOrPath, true);
+  return toolTextResult(*text);
 }
 
 Json::Value handleListTags(NavQueries& nav) {

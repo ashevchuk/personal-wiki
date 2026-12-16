@@ -1,6 +1,7 @@
 #include "mcp/McpServer.h"
 
 #include "core/McpAttachments.h"
+#include "core/McpDocuments.h"
 #include "core/McpProtocol.h"
 #include "core/McpSkills.h"
 #include "embeddings/EmbeddingProviderFactory.h"
@@ -471,64 +472,12 @@ tool_handler makeGetDocumentHandler(vault::DocumentService& documents,
     }
     const std::string idOrPath = params["id_or_path"].get<std::string>();
 
-    auto tryGet = [&](const std::string& path) -> std::optional<vault::DocumentRecord> {
-      try {
-        return documents.get(path);
-      } catch (const vault::DocumentNotFoundError&) {
-        return std::nullopt;
-      } catch (const vault::PathTraversalError&) {
-        return std::nullopt;
-      }
-    };
-
-    auto record = tryGet(idOrPath);
-    if (!record) {
-      if (const auto resolvedPath = indexUpdater.findPathByUuid(idOrPath)) {
-        record = tryGet(*resolvedPath);
-      }
+    const auto text = mcp::getDocumentText(documents, attachments, indexUpdater, graph,
+                                           idOrPath, includePrivate);
+    if (!text) {
+      throw mcp_exception(error_code::invalid_params, "document not found: " + idOrPath);
     }
-    if (!record || !isVisibleTo(record->frontMatter.visibility, includePrivate)) {
-      throw mcp_exception(error_code::invalid_params,
-                                  "document not found: " + idOrPath);
-    }
-
-    std::string out;
-    out += "Path: " + record->path + "\n";
-    out += "Title: " + record->frontMatter.title + "\n";
-    out += "Tags: ";
-    for (size_t i = 0; i < record->frontMatter.tags.size(); ++i) {
-      if (i) out += ", ";
-      out += record->frontMatter.tags[i];
-    }
-    out += "\n";
-    out += "Visibility: " + record->frontMatter.visibility + "\n";
-    out += "Type: " + record->frontMatter.type + "\n";
-    out += "Updated: " + record->frontMatter.updated + "\n";
-    const vault::FrontMatter& fm = record->frontMatter;
-    out += index::scheduleSummary(fm.type, fm.due, fm.recur, fm.done, index::localTodayIso());
-
-    // Direct neighbors only (one hop, both directions) -- lets an agent
-    // decide for itself whether to follow a link via another get_document
-    // call, rather than pre-walking a subgraph it may not want.
-    if (const auto links = graph.directLinks(record->path, includePrivate)) {
-      out += "Links: ";
-      for (size_t i = 0; i < links->outgoing.size(); ++i) {
-        if (i) out += ", ";
-        out += links->outgoing[i];
-      }
-      out += "\n";
-      out += "Backlinks: ";
-      for (size_t i = 0; i < links->incoming.size(); ++i) {
-        if (i) out += ", ";
-        out += links->incoming[i];
-      }
-      out += "\n";
-    }
-    out += attachmentsLine(listAttachmentsOf(attachments, record->path));
-
-    out += "\n---\n\n";
-    out += record->body;
-    return textContent(out);
+    return textContent(*text);
   };
 }
 

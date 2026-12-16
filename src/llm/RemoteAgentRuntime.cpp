@@ -1,5 +1,6 @@
 #include "llm/RemoteAgentRuntime.h"
 
+#include "core/McpDocuments.h"
 #include "core/McpProtocol.h"
 #include "vault/SkillDocuments.h"
 
@@ -304,21 +305,7 @@ RemoteAgentTurn RemoteAgentRuntime::run(const std::vector<ChatMessage>& history,
               messages.push_back(ChatMessage{"tool", "error: missing 'id_or_path'", call.id, {}});
               continue;
             }
-            auto tryGet = [&](const std::string& path) -> std::optional<vault::DocumentRecord> {
-              try {
-                return documents_.get(path);
-              } catch (const vault::DocumentNotFoundError&) {
-                return std::nullopt;
-              } catch (const vault::PathTraversalError&) {
-                return std::nullopt;
-              }
-            };
-            auto record = tryGet(idOrPath);
-            if (!record) {
-              if (const auto resolved = indexUpdater_.findPathByUuid(idOrPath)) {
-                record = tryGet(*resolved);
-              }
-            }
+            const auto record = mcp::findDocument(documents_, indexUpdater_, idOrPath);
             if (!record) {
               auditLog_.record("remote-agent:get_document", idOrPath, false, "not found",
                                 tokenLabel);

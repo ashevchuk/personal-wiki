@@ -89,6 +89,7 @@ add_library(wikicore STATIC
   src/core/McpProtocol.cpp
   src/core/McpSkills.cpp
   src/core/McpAttachments.cpp
+  src/core/McpDocuments.cpp
   src/config/AppConfig.cpp
   src/vault/PathGuard.cpp
   src/vault/FrontMatter.cpp
