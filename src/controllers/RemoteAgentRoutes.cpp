@@ -1,11 +1,9 @@
 #include "controllers/RemoteAgentRoutes.h"
 
-#include "auth/ClientIp.h"
+#include "controllers/RemoteMcpGate.h"
 #include "llm/RemoteAgentRuntime.h"
 
 #include <drogon/HttpResponse.h>
-
-#include <string_view>
 
 using namespace drogon;
 using namespace wikicore::auth;
@@ -37,47 +35,13 @@ void registerRemoteAgentRoutes(HttpAppFramework& app, McpRemoteConfig& remoteCon
        &auditLog, systemPrompt,
        trustProxyHeaders](const HttpRequestPtr& req,
                            std::function<void(const HttpResponsePtr&)>&& callback) {
-        // Same "feature off -> plain 404" discipline as POST /mcp -- no
-        // hint to an anonymous prober that a token would even help.
-        const auth::RemoteMcpSettings settings = remoteConfig.get();
-        if (!settings.enabled) {
-          auto resp = HttpResponse::newHttpResponse();
-          resp->setStatusCode(k404NotFound);
-          callback(resp);
-          return;
-        }
-
-        const std::string ip = clientIp(req, trustProxyHeaders);
-        if (!rateLimiter.allow(ip)) {
-          auto resp = HttpResponse::newHttpResponse();
-          resp->setStatusCode(k429TooManyRequests);
-          callback(resp);
-          return;
-        }
-
-        // Before the token, same reasoning as POST /mcp.
-        if (!remoteConfig.isIpAllowed(ip)) {
-          auto resp = HttpResponse::newHttpResponse();
-          resp->setStatusCode(k403Forbidden);
-          callback(resp);
-          return;
-        }
-
-        const std::string authHeader = req->getHeader("Authorization");
-        constexpr std::string_view kBearerPrefix = "Bearer ";
-        const bool hasBearer = authHeader.size() > kBearerPrefix.size() &&
-                                authHeader.compare(0, kBearerPrefix.size(), kBearerPrefix) == 0;
-        const std::string token = hasBearer ? authHeader.substr(kBearerPrefix.size()) : "";
-        const auto match = hasBearer ? remoteConfig.verifyToken(token)
-                                      : McpRemoteConfig::TokenMatch{};
-        if (!match.matched) {
-          rateLimiter.recordFailure(ip);
-          auto resp = HttpResponse::newHttpResponse();
-          resp->setStatusCode(k401Unauthorized);
-          callback(resp);
-          return;
-        }
-        rateLimiter.recordSuccess(ip);
+        const auto caller =
+            admitRemoteCaller(req, callback, remoteConfig, rateLimiter, trustProxyHeaders);
+        if (!caller) return;
+        const auth::RemoteMcpSettings& settings = caller->settings;
+        const auto match =
+            authenticateRemoteCaller(req, callback, remoteConfig, rateLimiter, caller->ip);
+        if (!match) return;
 
         // Past this point the caller has already proven a valid
         // credential, so "not available" gets a real status/message
@@ -91,7 +55,7 @@ void registerRemoteAgentRoutes(HttpAppFramework& app, McpRemoteConfig& remoteCon
                                       "write access is disabled for remote MCP"));
           return;
         }
-        if (!match.agentAccess) {
+        if (!match->agentAccess) {
           callback(jsonErrorResponse(k403Forbidden, "agent access is disabled for this token"));
           return;
         }
@@ -131,7 +95,7 @@ void registerRemoteAgentRoutes(HttpAppFramework& app, McpRemoteConfig& remoteCon
                                     auditLog, systemPrompt);
         RemoteAgentTurn turn;
         try {
-          turn = runtime.run(history, match.label);
+          turn = runtime.run(history, match->label);
         } catch (const std::exception&) {
           // Full detail already went to mcp_audit_log inside run() --
           // the LLM provider's own raw error body stays there, not on

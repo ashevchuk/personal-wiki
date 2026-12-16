@@ -1196,6 +1196,33 @@ def run_mcp_input_checks(anon, admin, csrf, mcp_token, mcp_bin, sandbox):
         check(f"remote MCP rejects {desc} -> 401", status == 401, f"got {status}")
     status = mcp_status("/mcp", {"Authorization": f"Bearer {mcp_token}"}, "198.51.100.99")
     check("remote MCP still accepts the exact token -> 200", status == 200, f"got {status}")
+    for i, (desc, headers) in enumerate([
+            ("no Authorization header", {}),
+            ("a wrong token", {"Authorization": f"Bearer {mcp_token}0"})]):
+        status = mcp_status("/mcp/agent", headers, f"198.51.100.{40 + i}")
+        check(f"/mcp/agent rejects {desc} -> 401", status == 401, f"got {status}")
+
+    # A failed token locks its address out of every /mcp route: the remote
+    # endpoints share one limiter. The second failure, after the first 1 s
+    # backoff, leaves a 2 s window for the probes below.
+    locked_ip = {"X-Real-IP": "198.51.100.50"}
+    mcp_status("/mcp", {"Authorization": "Bearer " + "0" * 64}, locked_ip["X-Real-IP"])
+    time.sleep(1.1)
+    mcp_status("/mcp", {"Authorization": "Bearer " + "0" * 64}, locked_ip["X-Real-IP"])
+    unknown_ticket = "00000000-0000-4000-8000-000000000000"
+    locked_probes = [
+        ("POST /mcp with the valid token",
+         lambda: mcp_status("/mcp", {"Authorization": f"Bearer {mcp_token}"},
+                            locked_ip["X-Real-IP"])),
+        ("POST /mcp/agent", lambda: mcp_status("/mcp/agent", {}, locked_ip["X-Real-IP"])),
+        ("PUT /mcp/uploads", lambda: anon.request(
+            "PUT", f"/mcp/uploads/{unknown_ticket}", body=b"x", headers=locked_ip)[0]),
+        ("GET /mcp/downloads", lambda: anon.get(
+            f"/mcp/downloads/{unknown_ticket}", headers=locked_ip)[0]),
+    ]
+    for desc, probe in locked_probes:
+        status = probe()
+        check(f"{desc} from a rate-limited address -> 429", status == 429, f"got {status}")
 
     mcp_auth = {"Authorization": f"Bearer {mcp_token}"}
     _, _, body = anon.post_json("/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
@@ -2826,6 +2853,10 @@ def run_checks(sandbox, vault, server_bin):
             status, _, _ = anon.post_json(route, ping, headers=hdrs)
             check(f"{route} from outside the allowlist with a {label} token -> 403",
                   status == 403, f"got {status}")
+    unknown_ticket = "00000000-0000-4000-8000-000000000000"
+    status, _, _ = anon.request("PUT", f"/mcp/uploads/{unknown_ticket}", body=b"x")
+    check("PUT /mcp/uploads from outside the allowlist -> 403 before the ticket lookup",
+          status == 403, f"got {status}")
     check("token last_used_at untouched by requests from outside the allowlist",
           token_last_used() == last_used_before,
           f"before={last_used_before!r} after={token_last_used()!r}")

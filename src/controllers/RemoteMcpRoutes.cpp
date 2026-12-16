@@ -1,6 +1,6 @@
 #include "controllers/RemoteMcpRoutes.h"
 
-#include "auth/ClientIp.h"
+#include "controllers/RemoteMcpGate.h"
 #include "core/McpAttachments.h"
 #include "core/McpProtocol.h"
 #include "core/McpSkills.h"
@@ -1138,56 +1138,13 @@ void registerRemoteMcpRoutes(HttpAppFramework& app, McpRemoteConfig& remoteConfi
        &vault, &mcpUploads, &mcpDownloads, &auditLog, &queryBlocks, &calendarQueries, &graph,
        &skills, trustProxyHeaders](const HttpRequestPtr& req,
                    std::function<void(const HttpResponsePtr&)>&& callback) {
-        // Feature off -> plain 404, indistinguishable from "this route
-        // never existed" (see this file's own header comment on why:
-        // no hint to an anonymous prober about whether a token would
-        // even help).
-        const RemoteMcpSettings settings = remoteConfig.get();
-        if (!settings.enabled) {
-          auto resp = HttpResponse::newHttpResponse();
-          resp->setStatusCode(k404NotFound);
-          callback(resp);
-          return;
-        }
-
-        const std::string ip = clientIp(req, trustProxyHeaders);
-
-        // Rate limit BEFORE spending any work on token verification --
-        // blunts brute-force token guessing the same way /login's own
-        // limiter blunts password guessing (AuthRoutes.cpp).
-        if (!rateLimiter.allow(ip)) {
-          auto resp = HttpResponse::newHttpResponse();
-          resp->setStatusCode(k429TooManyRequests);
-          callback(resp);
-          return;
-        }
-
-        // IP allowlist before the token: an address outside it gets 403
-        // whether or not its token is valid, so the status code cannot be
-        // used to confirm a stolen token from elsewhere, and such a
-        // request never touches the token's last_used_at.
-        if (!remoteConfig.isIpAllowed(ip)) {
-          auto resp = HttpResponse::newHttpResponse();
-          resp->setStatusCode(k403Forbidden);
-          callback(resp);
-          return;
-        }
-
-        const std::string authHeader = req->getHeader("Authorization");
-        constexpr std::string_view kBearerPrefix = "Bearer ";
-        const bool hasBearer = authHeader.size() > kBearerPrefix.size() &&
-                                authHeader.compare(0, kBearerPrefix.size(), kBearerPrefix) == 0;
-        const std::string token = hasBearer ? authHeader.substr(kBearerPrefix.size()) : "";
-        const auto tokenMatch = hasBearer ? remoteConfig.verifyToken(token)
-                                           : McpRemoteConfig::TokenMatch{};
-        if (!tokenMatch.matched) {
-          rateLimiter.recordFailure(ip);
-          auto resp = HttpResponse::newHttpResponse();
-          resp->setStatusCode(k401Unauthorized);
-          callback(resp);
-          return;
-        }
-        rateLimiter.recordSuccess(ip);
+        const auto caller =
+            admitRemoteCaller(req, callback, remoteConfig, rateLimiter, trustProxyHeaders);
+        if (!caller) return;
+        const RemoteMcpSettings& settings = caller->settings;
+        const auto tokenMatch =
+            authenticateRemoteCaller(req, callback, remoteConfig, rateLimiter, caller->ip);
+        if (!tokenMatch) return;
 
         auto json = req->getJsonObject();
         if (!json || !json->isObject() || !json->isMember("method")) {
@@ -1246,32 +1203,32 @@ void registerRemoteMcpRoutes(HttpAppFramework& app, McpRemoteConfig& remoteConfi
               // own" discipline as every filter/route check elsewhere in
               // this app.
               result = settings.writeEnabled
-                           ? handleCreateDocument(documents, auditLog, args, tokenMatch.label,
+                           ? handleCreateDocument(documents, auditLog, args, tokenMatch->label,
                                                   settings.skillWriteEnabled)
                            : toolTextResult("write access is disabled for remote MCP", true);
             } else if (toolName == "update_document") {
               result = settings.writeEnabled
-                           ? handleUpdateDocument(documents, auditLog, args, tokenMatch.label,
+                           ? handleUpdateDocument(documents, auditLog, args, tokenMatch->label,
                                                   settings.skillWriteEnabled)
                            : toolTextResult("write access is disabled for remote MCP", true);
             } else if (toolName == "complete_task") {
               result = settings.writeEnabled
-                           ? handleCompleteTask(documents, auditLog, args, tokenMatch.label)
+                           ? handleCompleteTask(documents, auditLog, args, tokenMatch->label)
                            : toolTextResult("write access is disabled for remote MCP", true);
             } else if (toolName == "move_document") {
               result = settings.writeEnabled
-                           ? handleMoveDocument(documents, auditLog, args, tokenMatch.label,
+                           ? handleMoveDocument(documents, auditLog, args, tokenMatch->label,
                                                 settings.skillWriteEnabled)
                            : toolTextResult("write access is disabled for remote MCP", true);
             } else if (toolName == "attach_file") {
               result = settings.writeEnabled
                            ? handleAttachFile(documents, attachments, auditLog, args,
-                                               tokenMatch.label, settings.skillWriteEnabled)
+                                               tokenMatch->label, settings.skillWriteEnabled)
                            : toolTextResult("write access is disabled for remote MCP", true);
             } else if (toolName == "attach_file_begin") {
               result = settings.writeEnabled
                            ? handleAttachFileBegin(documents, mcpUploads, auditLog, args,
-                                                    tokenMatch.label, settings.skillWriteEnabled)
+                                                    tokenMatch->label, settings.skillWriteEnabled)
                            : toolTextResult("write access is disabled for remote MCP", true);
             } else {
               return std::nullopt;
@@ -1288,7 +1245,7 @@ void registerRemoteMcpRoutes(HttpAppFramework& app, McpRemoteConfig& remoteConfi
                                            ? args["path"].asString()
                                            : std::string();
               auditLog.record("remote:" + toolName, path, false, "invalid arguments",
-                               tokenMatch.label);
+                               tokenMatch->label);
             }
             return toolTextResult(std::string(mcp::kInvalidToolArguments), true);
           } catch (const InvalidArguments&) {
@@ -1451,28 +1408,10 @@ void registerRemoteMcpRoutes(HttpAppFramework& app, McpRemoteConfig& remoteConfi
           const HttpRequestPtr& req,
           std::function<void(const HttpResponsePtr&)>&& callback,
           const std::string& uploadId) {
-        const RemoteMcpSettings settings = remoteConfig.get();
-        if (!settings.enabled) {
-          auto resp = HttpResponse::newHttpResponse();
-          resp->setStatusCode(k404NotFound);
-          callback(resp);
-          return;
-        }
-
-        const std::string ip = clientIp(req, trustProxyHeaders);
-        if (!rateLimiter.allow(ip)) {
-          auto resp = HttpResponse::newHttpResponse();
-          resp->setStatusCode(k429TooManyRequests);
-          callback(resp);
-          return;
-        }
-
-        if (!remoteConfig.isIpAllowed(ip)) {
-          auto resp = HttpResponse::newHttpResponse();
-          resp->setStatusCode(k403Forbidden);
-          callback(resp);
-          return;
-        }
+        const auto caller =
+            admitRemoteCaller(req, callback, remoteConfig, rateLimiter, trustProxyHeaders);
+        if (!caller) return;
+        const RemoteMcpSettings& settings = caller->settings;
 
         if (!settings.writeEnabled) {
           auto resp = HttpResponse::newHttpResponse();
@@ -1601,18 +1540,7 @@ void registerRemoteMcpRoutes(HttpAppFramework& app, McpRemoteConfig& remoteConfi
        trustProxyHeaders](const HttpRequestPtr& req,
                           std::function<void(const HttpResponsePtr&)>&& callback,
                           const std::string& downloadId) {
-        const RemoteMcpSettings settings = remoteConfig.get();
-        if (!settings.enabled) {
-          callback(emptyResponse(k404NotFound));
-          return;
-        }
-        const std::string ip = clientIp(req, trustProxyHeaders);
-        if (!rateLimiter.allow(ip)) {
-          callback(emptyResponse(k429TooManyRequests));
-          return;
-        }
-        if (!remoteConfig.isIpAllowed(ip)) {
-          callback(emptyResponse(k403Forbidden));
+        if (!admitRemoteCaller(req, callback, remoteConfig, rateLimiter, trustProxyHeaders)) {
           return;
         }
 

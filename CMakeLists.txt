@@ -199,6 +199,7 @@ add_executable(wiki-server
   src/controllers/AdminRoutes.cpp
   src/controllers/FolderRoutes.cpp
   src/controllers/PageRoutes.cpp
+  src/controllers/RemoteMcpGate.cpp
   src/controllers/RemoteMcpRoutes.cpp
   src/controllers/RemoteAgentRoutes.cpp
   src/controllers/VersionRoutes.cpp

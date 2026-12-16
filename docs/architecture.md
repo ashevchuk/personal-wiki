@@ -419,6 +419,11 @@ apply to stdio: `wiki-mcp` reads the flag on each call
 (`attach_file_begin`) are files in `.mcp-uploads/`; download tickets
 (`get_attachment_begin`) live in memory (`auth::McpDownloadTickets`).
 
+Every `/mcp` route starts with the checks in `RemoteMcpGate.cpp`, in this
+order: remote MCP off → `404`, rate-limited address → `429`, address outside
+the IP allowlist → `403`, then on token-gated routes a missing or unknown
+bearer token → `401`.
+
 `POST /mcp/agent` hands free text to the configured `[llm]`, which may read,
 search, `create_document` and `complete_task`, but never `update_document`
 or `attach_file`. It uses its own `CloudChatClient`, separate from the in-app
