@@ -370,7 +370,7 @@ cmd_build_cross() {
   run bash -c "cd '$SCRIPT_DIR/vcpkg' && ./vcpkg install --classic --triplet '$triplet' \
     --overlay-triplets='$SCRIPT_DIR/$cross_dir' --overlay-ports='$SCRIPT_DIR/cross/overlay-ports' \
     --x-install-root='$SCRIPT_DIR/vcpkg_installed_arm' \
-    drogon sqlite3[core,fts5,json1] argon2 nlohmann-json md4c yaml-cpp tomlplusplus catch2"
+    drogon sqlite3[core,fts5,json1] argon2 nlohmann-json md4c yaml-cpp tomlplusplus catch2 cpp-httplib[core,openssl]"
 
   export PKG_CONFIG_LIBDIR="$SCRIPT_DIR/vcpkg_installed_arm/$triplet/lib/pkgconfig:$SCRIPT_DIR/vcpkg_installed_arm/$triplet/share/pkgconfig"
   export PKG_CONFIG_SYSROOT_DIR=""

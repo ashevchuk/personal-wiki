@@ -17,6 +17,11 @@
     "md4c",
     "yaml-cpp",
     "catch2",
-    "tomlplusplus"
+    "tomlplusplus",
+    {
+      "name": "cpp-httplib",
+      "default-features": false,
+      "features": ["openssl"]
+    }
   ]
 }

@@ -24,7 +24,7 @@ namespace wikicore::controllers {
 // at runtime via McpRemoteConfig (Web UI: AdminRoutes.cpp's
 // /api/admin/mcp-remote-config routes + the Account page).
 //
-// Deliberately hand-built here rather than using the vendored cpp-mcp
+// Deliberately hand-built here rather than using the cpp-mcp
 // library's own HTTP+SSE server (::mcp::server::start()) — confirmed by
 // reading mcp_server.cpp directly that its set_auth_handler() is set but
 // NEVER INVOKED anywhere in the request path, i.e. an unpatched dead-code

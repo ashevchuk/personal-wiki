@@ -140,7 +140,7 @@ HttpResponsePtr emptyResponse(HttpStatusCode status) {
 
 // MCP tool-call result shape: {"content": [{"type":"text","text":"..."}],
 // "isError": bool} -- identical to what McpServer.cpp's stdio handlers
-// return, just built with jsoncpp instead of cpp-mcp's vendored
+// return, just built with jsoncpp instead of
 // nlohmann::ordered_json (see that file's own comment on why the two
 // never mix in one translation unit; this is a SEPARATE translation
 // unit, so there's no ODR concern, just a different JSON library by

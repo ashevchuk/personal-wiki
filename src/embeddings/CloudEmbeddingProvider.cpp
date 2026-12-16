@@ -1,10 +1,3 @@
-// CPPHTTPLIB_OPENSSL_SUPPORT is defined here, in this ONE translation
-// unit, before including the vendored header — see this project's root
-// CMakeLists.txt "Cloud embedding provider" comment for why: cpp-mcp
-// itself builds httplib.h without SSL support (it doesn't need outbound
-// HTTPS), but the header is header-only, so this file can opt itself in
-// without touching cpp-mcp's own build.
-#define CPPHTTPLIB_OPENSSL_SUPPORT
 #include <httplib.h>
 
 #include "embeddings/CloudEmbeddingProvider.h"

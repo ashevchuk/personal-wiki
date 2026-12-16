@@ -81,7 +81,7 @@ RUN cd vcpkg && ./vcpkg install --classic --triplet "${WIKI_CROSS_TRIPLET}" \
       --overlay-triplets="../cross/${WIKI_CROSS_TRIPLET}" --overlay-ports=../cross/overlay-ports \
       --x-install-root=../vcpkg_installed_arm \
       drogon sqlite3[core,fts5,json1] argon2 nlohmann-json md4c yaml-cpp \
-      tomlplusplus catch2
+      tomlplusplus catch2 cpp-httplib[core,openssl]
 
 ENV PKG_CONFIG_LIBDIR=/src/vcpkg_installed_arm/${WIKI_CROSS_TRIPLET}/lib/pkgconfig:/src/vcpkg_installed_arm/${WIKI_CROSS_TRIPLET}/share/pkgconfig
 ENV PKG_CONFIG_SYSROOT_DIR=""

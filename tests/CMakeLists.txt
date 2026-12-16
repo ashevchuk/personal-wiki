@@ -73,7 +73,7 @@ add_executable(unit_tests
   unit/CloudChatClientTest.cpp
   ${CMAKE_SOURCE_DIR}/src/llm/CloudChatClient.cpp
 )
-target_include_directories(unit_tests PRIVATE ${cpp_mcp_SOURCE_DIR}/common)
+target_link_libraries(unit_tests PRIVATE httplib::httplib)
 if(WIKI_ENABLE_LOCAL_EMBEDDINGS OR WIKI_ENABLE_CLOUD_EMBEDDINGS)
   # EmbeddingIndexer/EmbeddingsRuntimeConfig only exist in wikicore when
   # sqlite-vec was linked in (see root CMakeLists.txt's "sqlite-vec"

@@ -25,8 +25,8 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-# Prefer static linking of our own code + light dependencies; system libc/libstdc++/
-# OpenSSL/zlib stay dynamic (see docs/architecture.md, "Build & Deployment").
+# Our code and all vcpkg dependencies (OpenSSL included) link statically; only
+# libc/libm/libstdc++/libgcc_s stay dynamic (see docs/architecture.md, "Build & Deployment").
 add_compile_options(-Wall -Wextra)
 
 find_package(SQLite3 REQUIRED)
@@ -233,25 +233,12 @@ target_link_libraries(wiki-server PRIVATE wikicore Drogon::Drogon PkgConfig::ARG
 # ---------------------------------------------------------------------------
 include(FetchContent)
 
-# cpp-mcp is kept ONLY as a source of its vendored, header-only
-# cpp-httplib copy (common/httplib.h) — used for outbound HTTPS by
+# cpp-httplib (vcpkg, "openssl" feature: its target defines
+# CPPHTTPLIB_OPENSSL_SUPPORT) is the outbound HTTPS client of
 # CloudChatClient.cpp (wiki-server) and CloudEmbeddingProvider.cpp
-# (wikicore, WIKI_ENABLE_CLOUD_EMBEDDINGS); nothing links its `mcp`
-# library target. FetchContent_Populate (not MakeAvailable) only clones
-# the source tree — its own CMakeLists.txt, which would otherwise also
-# configure and build its examples/, never runs.
-FetchContent_Declare(
-  cpp_mcp
-  GIT_REPOSITORY https://github.com/hkr04/cpp-mcp.git
-  GIT_TAG 13a8bef5f1885b10b8d6038c4b319b7024744fa5
-)
-FetchContent_Populate(cpp_mcp)
-
-# CloudChatClient.cpp (wiki-server) includes the same vendored httplib.h
-# cpp-mcp provides — same pattern CloudEmbeddingProvider uses, just
-# always-on because the Draft agent is part of the HTTP binary, not
-# behind WIKI_ENABLE_CLOUD_EMBEDDINGS.
-target_include_directories(wiki-server PRIVATE ${cpp_mcp_SOURCE_DIR}/common)
+# (wikicore, WIKI_ENABLE_CLOUD_EMBEDDINGS).
+find_package(httplib CONFIG REQUIRED)
+target_link_libraries(wiki-server PRIVATE httplib::httplib)
 
 add_executable(wiki-mcp
   src/mcp_main.cpp
@@ -263,7 +250,7 @@ target_link_libraries(wiki-mcp PRIVATE wikicore)
 # sqlite-vec (document_embeddings storage) — only needed when at least one
 # embedding provider is compiled in; a build with neither has nothing to
 # store vectors for. FetchContent + pinned commit (same discipline as
-# cpp_mcp/llama_cpp above; no vcpkg port exists).
+# llama_cpp below; no vcpkg port exists).
 #
 # sqlite-vec.h is normally generated from sqlite-vec.h.tmpl by upstream's
 # own Makefile shelling out to `envsubst`. Reproduced here with plain
@@ -322,24 +309,18 @@ if(WIKI_ENABLE_LOCAL_EMBEDDINGS OR WIKI_ENABLE_CLOUD_EMBEDDINGS)
 endif()
 
 # ---------------------------------------------------------------------------
-# Cloud embedding provider — no new dependency at all: reuses cpp-mcp's own
-# vendored cpp-httplib (${cpp_mcp_SOURCE_DIR}/common/httplib.h), the exact
-# same header already populated above for wiki-server's CloudChatClient.cpp.
-# httplib.h is header-only — CloudEmbeddingProvider.cpp defines
-# CPPHTTPLIB_OPENSSL_SUPPORT itself before including it, affecting only
-# that one translation unit, and links against the OpenSSL this project
-# already requires (find_package(OpenSSL REQUIRED) near the top of this
-# file) for the outbound HTTPS an external embeddings API needs.
+# Cloud embedding provider — no new dependency: the same cpp-httplib
+# wiki-server's CloudChatClient.cpp uses, for the outbound HTTPS an
+# external embeddings API needs.
 # ---------------------------------------------------------------------------
 if(WIKI_ENABLE_CLOUD_EMBEDDINGS)
   target_sources(wikicore PRIVATE src/embeddings/CloudEmbeddingProvider.cpp)
-  target_include_directories(wikicore PRIVATE ${cpp_mcp_SOURCE_DIR}/common)
-  target_link_libraries(wikicore PRIVATE OpenSSL::SSL OpenSSL::Crypto)
+  target_link_libraries(wikicore PRIVATE httplib::httplib)
 endif()
 
 # ---------------------------------------------------------------------------
 # Local embedding provider — llama.cpp, FetchContent + pinned commit (same
-# discipline as cpp_mcp above; no vcpkg port exists). See
+# discipline as sqlite_vec above; no vcpkg port exists). See
 # docs/embeddings.md's "The real zig/arm-musl bug found cross-compiling
 # llama.cpp" section for what the CMAKE_C_FLAGS/CMAKE_CXX_FLAGS override
 # below actually works around — short version: zig 0.16.0's ARM -march=

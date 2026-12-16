@@ -11,7 +11,7 @@ find_package(raylib CONFIG REQUIRED)
 find_package(glfw3 CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
 find_package(tomlplusplus CONFIG REQUIRED)
-find_package(OpenSSL REQUIRED)
+find_package(httplib CONFIG REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(X11 REQUIRED IMPORTED_TARGET x11)
 # sdbus-c++'s own CMake package config exports a bare "-lsdbus-c++" with no
@@ -19,17 +19,6 @@ pkg_check_modules(X11 REQUIRED IMPORTED_TARGET x11)
 # tree — its .pc file (which carries the real -L path) works correctly, so
 # go through PkgConfig here instead, same as X11 above.
 pkg_check_modules(SDBUSCPP REQUIRED IMPORTED_TARGET sdbus-c++)
-
-include(FetchContent)
-# Independent copy of the same technique the wiki repo itself uses to get
-# httplib.h header-only — this project's build has no dependency on the
-# wiki's own FetchContent result.
-FetchContent_Declare(
-  cpp_mcp
-  GIT_REPOSITORY https://github.com/hkr04/cpp-mcp.git
-  GIT_TAG 13a8bef5f1885b10b8d6038c4b319b7024744fa5
-)
-FetchContent_Populate(cpp_mcp)
 
 add_executable(wiki-tray
   src/main.cpp
@@ -49,7 +38,6 @@ add_executable(wiki-tray
 # delete handling. See third_party/raygui.h's own top comment.
 target_include_directories(wiki-tray PRIVATE
   third_party
-  ${cpp_mcp_SOURCE_DIR}/common
 )
 target_link_libraries(wiki-tray PRIVATE
   raylib
@@ -63,8 +51,7 @@ target_link_libraries(wiki-tray PRIVATE
   PkgConfig::X11
   nlohmann_json::nlohmann_json
   tomlplusplus::tomlplusplus
-  OpenSSL::SSL
-  OpenSSL::Crypto
+  httplib::httplib
 )
 target_compile_definitions(wiki-tray PRIVATE
   WIKI_TRAY_VERSION="${PROJECT_VERSION}"

@@ -230,6 +230,7 @@ SQLite + FTS5, [md4c](https://github.com/mity/md4c) (raw HTML disabled),
 [yaml-cpp](https://github.com/jbeder/yaml-cpp),
 argon2id ([libargon2](https://github.com/P-H-C/phc-winner-argon2)),
 [toml++](https://github.com/marzer/tomlplusplus),
+[cpp-httplib](https://github.com/yhirose/cpp-httplib) (outbound HTTPS),
 [Toast UI Editor](https://github.com/nhn/tui.editor),
 [sqlite-vec](https://github.com/asg017/sqlite-vec) and
 [llama.cpp](https://github.com/ggml-org/llama.cpp) (optional),

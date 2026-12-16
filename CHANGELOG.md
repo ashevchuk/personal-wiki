@@ -8,6 +8,14 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+### Changed
+
+- Outbound HTTPS (LLM and cloud embedding APIs) uses cpp-httplib 0.54.1
+  from vcpkg instead of the 0.19.0 copy bundled with cpp-mcp; the build no
+  longer clones cpp-mcp. Classic-mode cross builds install
+  `cpp-httplib[core,openssl]` along with the other dependencies
+  (`docs/sbc-deployment.md`).
+
 ## [0.26.2] - 2026-12-16
 
 ### Fixed

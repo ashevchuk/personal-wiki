@@ -1,9 +1,3 @@
-// CPPHTTPLIB_OPENSSL_SUPPORT is defined here, in this one translation unit,
-// before including the vendored header — same reasoning as the wiki repo's
-// own CloudEmbeddingProvider.cpp: cpp-mcp itself builds httplib.h without
-// SSL support, but the header is header-only, so this file opts itself in
-// independently.
-#define CPPHTTPLIB_OPENSSL_SUPPORT
 #include <httplib.h>
 
 #include "AgentClient.h"

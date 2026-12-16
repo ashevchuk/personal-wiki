@@ -9,6 +9,11 @@
     "raygui",
     "sdbus-cpp",
     "libx11",
-    "stb"
+    "stb",
+    {
+      "name": "cpp-httplib",
+      "default-features": false,
+      "features": ["openssl"]
+    }
   ]
 }

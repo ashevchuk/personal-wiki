@@ -1,6 +1,3 @@
-// Must match CloudChatClient.cpp: both translation units include the same
-// header-only httplib, which has to be configured the same way in each.
-#define CPPHTTPLIB_OPENSSL_SUPPORT
 #include <httplib.h>
 
 #include "llm/CloudChatClient.h"
