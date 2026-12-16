@@ -8,6 +8,8 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+## [0.26.3] - 2026-12-17
+
 ### Changed
 
 - Outbound HTTPS (LLM and cloud embedding APIs) uses cpp-httplib 0.54.1
