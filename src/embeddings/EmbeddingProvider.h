@@ -6,9 +6,8 @@
 
 namespace wikicore::embeddings {
 
-// Abstraction over "however we turn text into a vector" — same shape as
-// McpToolRegistry hiding cpp-mcp: callers never see a concrete provider
-// or its vendored SDK directly. See docs/embeddings.md.
+// Abstraction over "however we turn text into a vector": callers never see
+// a concrete provider or its SDK directly. See docs/embeddings.md.
 class EmbeddingProvider {
  public:
   virtual ~EmbeddingProvider() = default;

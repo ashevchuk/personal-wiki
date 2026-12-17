@@ -7,9 +7,7 @@
 
 // Opaque forward declarations from llama.h — kept out of this header so
 // nothing outside this one translation unit needs llama.cpp's include
-// path, matching the same "hide the vendored SDK behind a small internal
-// type" discipline as McpServer.cpp not leaking cpp-mcp's json type into
-// wikicore's public API.
+// path.
 struct llama_model;
 struct llama_context;
 
