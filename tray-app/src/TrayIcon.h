@@ -36,6 +36,13 @@ class TrayIcon {
   // something only visible by hovering the tray icon.
   void notify(const std::string& summary, const std::string& body);
 
+  // The D-Bus error a second instance gets from the constructor while
+  // another process holds `serviceName`.
+  static bool isAlreadyRunningError(const sdbus::Error& error);
+
+  // Asks the instance holding `serviceName` to show its chat window.
+  static void activateRunningInstance(const std::string& serviceName);
+
  private:
   std::unique_ptr<sdbus::IConnection> connection_;
   std::unique_ptr<sdbus::IObject> object_;

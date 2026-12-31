@@ -2,6 +2,7 @@
 
 #include "AgentClient.h"
 #include "Config.h"
+#include "MarkdownLayout.h"
 
 #include <raylib.h>
 
@@ -26,8 +27,8 @@ struct ChatMessage {
 // conversation can never write into the current one's state.
 class ChatWindow {
  public:
-  static constexpr int kWidth = 480;
-  static constexpr int kHeight = 640;
+  static constexpr int kWidth = 640;
+  static constexpr int kHeight = 720;
   static constexpr int kMinWidth = 320;
   static constexpr int kMinHeight = 300;
 
@@ -48,14 +49,36 @@ class ChatWindow {
     AgentResult result;
   };
 
+  // A history line laid out on the character grid; messageIndex is -1 for
+  // the blank separator between messages.
+  struct HistoryLine {
+    int messageIndex;
+    TextLine line;
+  };
+
+  // A caret position between grid cells: before cell `column` of `line`.
+  struct GridPos {
+    int line = 0;
+    int column = 0;
+    auto operator<=>(const GridPos&) const = default;
+  };
+
   void startSend(const std::string& text);
   void sendPreset(const PresetPrompt& prompt);
   std::vector<Rectangle> layoutPresetButtons(int width) const;
   void drawHistory(int x, int y, int width, int height);
+  void layoutHistory(int columns);
+  bool drawBoxGlyph(int codepoint, int x, int y, Color color) const;
+  void drawHistoryLine(const HistoryLine& historyLine, int lineIndex, int x, int y);
+  GridPos gridPosAt(Vector2 point, int x, int y) const;
+  bool isSelected(int line, int column) const;
+  std::string selectedSource() const;
+  void copySelection();
   void pollClipboard();
   std::string clipboardLabel(int maxWidth) const;
 
   Font font_;
+  int cellWidth_ = 1;
 
   std::string serverUrl_;
   std::string token_;
@@ -66,6 +89,14 @@ class ChatWindow {
   std::vector<ChatMessage> history_;
   char inputBuffer_[1024] = {0};
   float scrollOffset_ = 0.0f;
+
+  std::vector<HistoryLine> historyLines_;
+  int layoutColumns_ = -1;
+  size_t layoutMessageCount_ = 0;
+
+  bool selecting_ = false;
+  GridPos selectionAnchor_;
+  GridPos selectionFocus_;
 
   bool clipboardOfferShown_ = false;
   std::string clipboardOfferText_;

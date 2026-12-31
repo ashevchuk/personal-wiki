@@ -238,6 +238,17 @@ TrayIcon::TrayIcon(std::string serviceName, std::function<void()> onActivate,
 
 TrayIcon::~TrayIcon() = default;
 
+bool TrayIcon::isAlreadyRunningError(const sdbus::Error& error) {
+  return error.getName() == "org.freedesktop.DBus.Error.FileExists";
+}
+
+void TrayIcon::activateRunningInstance(const std::string& serviceName) {
+  auto connection = sdbus::createSessionBusConnection();
+  auto proxy = sdbus::createProxy(*connection, sdbus::ServiceName{serviceName},
+                                  sdbus::ObjectPath{kObjectPath});
+  proxy->callMethod("Activate").onInterface(kItemInterface).withArguments(int32_t{0}, int32_t{0});
+}
+
 void TrayIcon::notify(const std::string& summary, const std::string& body) {
   auto proxy = sdbus::createProxy(*connection_,
                                    sdbus::ServiceName{"org.freedesktop.Notifications"},

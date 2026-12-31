@@ -27,6 +27,8 @@ add_executable(wiki-tray
   src/TrayIcon.cpp
   src/GlobalHotkey.cpp
   src/ChatWindow.cpp
+  src/MarkdownLayout.cpp
+  src/BitmapFont.cpp
   src/WindowRaise.cpp
   src/IdleWait.cpp
 )

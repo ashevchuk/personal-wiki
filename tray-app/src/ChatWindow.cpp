@@ -1,5 +1,7 @@
 #include "ChatWindow.h"
 
+#include "BitmapFont.h"
+
 #include <raylib.h>
 // raygui is a single-header STB-style library — the implementation must
 // be defined in exactly one translation unit; this is that one.
@@ -9,6 +11,8 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <climits>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <thread>
@@ -18,16 +22,34 @@ namespace wikitray {
 
 namespace {
 constexpr int kPadding = 10;
-constexpr int kInputHeight = 30;
+constexpr int kInputHeight = 34;
 constexpr int kButtonWidth = 70;
-constexpr int kPresetButtonHeight = 24;
+constexpr int kPresetButtonHeight = 30;
 constexpr int kPresetGap = 6;
+// Terminus (TTF) Bold at 18 pt on a 96 dpi screen, as a terminal shows it
+// without antialiasing: the font's own 24 px bitmap strike, a 12x24 cell.
+constexpr const char* kFontFile = "TerminusTTF-Bold.ttf";
+constexpr int kFontSize = 24;
+constexpr int kLineHeight = kFontSize;
+constexpr int kLabelHeight = kFontSize + 4;
+constexpr float kTextSpacing = 0.0f;
+constexpr int kMessagePrefixWidth = 2;
 
 // Terminal green-on-black palette.
 constexpr Color kBg{8, 8, 8, 255};
 constexpr Color kGreen{51, 255, 68, 255};
 constexpr Color kGreenDim{0, 160, 32, 255};
 constexpr Color kAmberError{255, 176, 0, 255};
+constexpr Color kGreenBright{170, 255, 170, 255};
+constexpr Color kCodeBg{0, 48, 12, 255};
+
+constexpr int kBoxHorizontal = 0x2500;
+constexpr int kBoxVertical = 0x2502;
+constexpr int kBoxCross = 0x253C;
+
+bool isDrawnBoxGlyph(int codepoint) {
+  return codepoint == kBoxHorizontal || codepoint == kBoxVertical || codepoint == kBoxCross;
+}
 
 // Finds a bundled resource (next to the running binary, for an installed/
 // AppImage layout; falling back to the source tree's own resources/ dir
@@ -53,7 +75,7 @@ std::string findResourcePath(const std::string& name) {
   return name;
 }
 
-Font loadEmbeddedFont() {
+Font loadEmbeddedFont(const char* fileName) {
   // ASCII + Latin-1 Supplement + Cyrillic — covers the agent's own
   // replies, which may be in Ukrainian (see .notes/tray-app-design.md:
   // raylib's own default font only has 224 glyphs and no Cyrillic at
@@ -65,16 +87,18 @@ Font loadEmbeddedFont() {
   // of which show up in plain English/Ukrainian prose (including this
   // app's own error messages).
   for (int cp = 0x2010; cp <= 0x2027; ++cp) codepoints.push_back(cp);
+  // Arrows. Box drawing is left out: the table and rule glyphs are drawn
+  // as lines (drawBoxGlyph).
+  for (int cp = 0x2190; cp <= 0x21FF; ++cp) codepoints.push_back(cp);
 
-  const std::string path = findResourcePath("DejaVuSansMono.ttf");
-  Font font = LoadFontEx(path.c_str(), 20, codepoints.data(),
-                          static_cast<int>(codepoints.size()));
+  const std::string path = findResourcePath(fileName);
+  Font font = loadBitmapStrikeFont(path, kFontSize, codepoints);
   if (font.texture.id == 0) {
     // Embedded font genuinely missing — fall back rather than crash, but
     // this means Cyrillic text will render as boxes again.
     return GetFontDefault();
   }
-  SetTextureFilter(font.texture, TEXTURE_FILTER_BILINEAR);
+  SetTextureFilter(font.texture, TEXTURE_FILTER_POINT);
   return font;
 }
 
@@ -169,9 +193,12 @@ ChatWindow::ChatWindow(std::string serverUrl, std::string token,
       token_(std::move(token)),
       prompts_(std::move(prompts)) {
   setWindowIconFromResources();
-  font_ = loadEmbeddedFont();
+  font_ = loadEmbeddedFont(kFontFile);
+  cellWidth_ = std::max(
+      1, static_cast<int>(std::lround(MeasureTextEx(font_, "M", kFontSize, kTextSpacing).x)));
   GuiSetFont(font_);
-  GuiSetStyle(DEFAULT, TEXT_SIZE, 16);
+  GuiSetStyle(DEFAULT, TEXT_SIZE, kFontSize);
+  GuiSetStyle(DEFAULT, TEXT_SPACING, static_cast<int>(kTextSpacing));
   applyTerminalStyle();
 }
 
@@ -187,6 +214,10 @@ void ChatWindow::onShow() {
   history_.clear();
   inputBuffer_[0] = '\0';
   scrollOffset_ = 0.0f;
+  historyLines_.clear();
+  layoutColumns_ = -1;
+  selecting_ = false;
+  selectionAnchor_ = selectionFocus_ = {};
   lastError_.clear();
   clipboardIncluded_ = false;
   clipboardOfferText_.clear();
@@ -248,7 +279,7 @@ std::vector<Rectangle> ChatWindow::layoutPresetButtons(int width) const {
   float x = 0;
   float y = 0;
   for (const auto& prompt : prompts_) {
-    const float labelWidth = MeasureTextEx(font_, prompt.label.c_str(), 16.0f, 1.0f).x;
+    const float labelWidth = MeasureTextEx(font_, prompt.label.c_str(), kFontSize, kTextSpacing).x;
     const float buttonWidth = std::min(labelWidth + 2.0f * kPadding, static_cast<float>(width));
     if (x > 0 && x + buttonWidth > width) {
       x = 0;
@@ -260,69 +291,203 @@ std::vector<Rectangle> ChatWindow::layoutPresetButtons(int width) const {
   return rects;
 }
 
-void ChatWindow::drawHistory(int x, int y, int width, int height) {
-  const int fontSize = 16;
-  const int lineHeight = fontSize + 4;
-  const int wrapWidth = width - 2 * kPadding;
-  const float spacing = 1.0f;
+void ChatWindow::layoutHistory(int columns) {
+  if (columns == layoutColumns_ && history_.size() == layoutMessageCount_) return;
+  layoutColumns_ = columns;
+  layoutMessageCount_ = history_.size();
+  selecting_ = false;
+  selectionAnchor_ = selectionFocus_ = {};
+  historyLines_.clear();
 
-  struct Line {
-    std::string text;
-    bool fromUser;
+  const int bodyColumns = std::max(1, columns - kMessagePrefixWidth);
+  // GetGlyphIndex() falls back to '?' for a codepoint the font lacks.
+  const int fallbackIndex = GetGlyphIndex(font_, '?');
+  const GlyphFilter fontHasGlyph = [this, fallbackIndex](const std::string& glyph) {
+    int bytes = 0;
+    const int codepoint = GetCodepointNext(glyph.c_str(), &bytes);
+    return codepoint == '?' || isDrawnBoxGlyph(codepoint) ||
+           GetGlyphIndex(font_, codepoint) != fallbackIndex;
   };
-  std::vector<Line> lines;
-  for (const auto& msg : history_) {
-    const std::string prefix = msg.fromUser ? "$ " : "# ";
-    std::string remaining = msg.text;
-    std::string current = prefix;
-    std::string word;
-    auto flushLine = [&] {
-      lines.push_back({current, msg.fromUser});
-      current.clear();
-    };
-    for (size_t i = 0; i <= remaining.size(); ++i) {
-      const char c = i < remaining.size() ? remaining[i] : ' ';
-      if (c == '\n' || i == remaining.size()) {
-        std::string candidate = current.empty() ? word : current + " " + word;
-        if (!word.empty()) current = candidate;
-        if (!current.empty()) flushLine();
-        word.clear();
-        continue;
+  for (size_t i = 0; i < history_.size(); ++i) {
+    const ChatMessage& msg = history_[i];
+    std::vector<TextLine> lines = msg.fromUser
+                                      ? layoutPlain(msg.text, bodyColumns, fontHasGlyph)
+                                      : layoutMarkdown(msg.text, bodyColumns, fontHasGlyph);
+    const std::string prompt = msg.fromUser ? "$ " : "# ";
+    for (size_t k = 0; k < lines.size(); ++k) {
+      std::vector<Cell> prefix;
+      for (int c = 0; c < kMessagePrefixWidth; ++c) {
+        const std::string glyph = k == 0 ? prompt.substr(c, 1) : " ";
+        prefix.push_back({glyph, Cell::kNoSource, CellStyle::Decoration});
       }
-      if (c == ' ') {
-        std::string candidate = current.empty() ? word : current + " " + word;
-        if (MeasureTextEx(font_, candidate.c_str(), static_cast<float>(fontSize), spacing).x >
-                wrapWidth &&
-            !current.empty()) {
-          flushLine();
-          current = word;
-        } else {
-          current = candidate;
-        }
-        word.clear();
-      } else {
-        word += c;
-      }
+      lines[k].cells.insert(lines[k].cells.begin(), prefix.begin(), prefix.end());
+      historyLines_.push_back({static_cast<int>(i), std::move(lines[k])});
     }
-    lines.push_back({"", false});  // blank separator between messages
+    historyLines_.push_back({-1, {}});
   }
+}
 
-  const int contentHeight = static_cast<int>(lines.size()) * lineHeight;
+ChatWindow::GridPos ChatWindow::gridPosAt(Vector2 point, int x, int y) const {
+  if (historyLines_.empty()) return {};
+  const int line = static_cast<int>(
+      std::floor((point.y - static_cast<float>(y) + scrollOffset_) / kLineHeight));
+  if (line < 0) return {0, 0};
+  const int lastLine = static_cast<int>(historyLines_.size()) - 1;
+  if (line > lastLine) {
+    return {lastLine, static_cast<int>(historyLines_[lastLine].line.cells.size())};
+  }
+  const int column =
+      static_cast<int>(std::lround((point.x - static_cast<float>(x + kPadding)) / cellWidth_));
+  const int lineLength = static_cast<int>(historyLines_[line].line.cells.size());
+  return {line, std::clamp(column, 0, lineLength)};
+}
+
+bool ChatWindow::isSelected(int line, int column) const {
+  const GridPos first = std::min(selectionAnchor_, selectionFocus_);
+  const GridPos last = std::max(selectionAnchor_, selectionFocus_);
+  const GridPos pos{line, column};
+  return first <= pos && pos < last;
+}
+
+// The source text behind the selection, per message: from the first
+// selected source character to the end of the last, so markdown syntax
+// between them is copied as written.
+std::string ChatWindow::selectedSource() const {
+  const GridPos first = std::min(selectionAnchor_, selectionFocus_);
+  const GridPos last = std::max(selectionAnchor_, selectionFocus_);
+  std::string out;
+  int message = -1;
+  int spanBegin = INT_MAX;
+  int spanEnd = -1;
+  auto flush = [&] {
+    if (message >= 0 && spanEnd > spanBegin) {
+      if (!out.empty()) out += "\n\n";
+      out += history_[message].text.substr(spanBegin, spanEnd - spanBegin);
+    }
+    spanBegin = INT_MAX;
+    spanEnd = -1;
+  };
+  for (int line = first.line; line <= last.line; ++line) {
+    const HistoryLine& historyLine = historyLines_[line];
+    if (historyLine.messageIndex != message) {
+      flush();
+      message = historyLine.messageIndex;
+    }
+    const auto& cells = historyLine.line.cells;
+    const int from = line == first.line ? first.column : 0;
+    const int to = line == last.line ? last.column : static_cast<int>(cells.size());
+    for (int c = from; c < to; ++c) {
+      if (cells[c].source == Cell::kNoSource) continue;
+      spanBegin = std::min(spanBegin, cells[c].source);
+      spanEnd = std::max(spanEnd, cells[c].source + static_cast<int>(cells[c].glyph.size()));
+    }
+  }
+  flush();
+  return out;
+}
+
+void ChatWindow::copySelection() {
+  const std::string text = selectedSource();
+  if (text.empty()) return;
+  SetClipboardText(text.c_str());
+  // Our own copy is not an outside clipboard change to offer back.
+  clipboardOfferText_ = text;
+}
+
+// Draws the box-drawing glyphs the layout uses as lines spanning the whole
+// cell, so table borders join up between rows. Returns false for any other
+// codepoint.
+bool ChatWindow::drawBoxGlyph(int codepoint, int x, int y, Color color) const {
+  const bool horizontal = codepoint == kBoxHorizontal || codepoint == kBoxCross;
+  const bool vertical = codepoint == kBoxVertical || codepoint == kBoxCross;
+  if (!horizontal && !vertical) return false;
+  if (horizontal) DrawRectangle(x, y + kLineHeight / 2, cellWidth_, 1, color);
+  if (vertical) DrawRectangle(x + cellWidth_ / 2, y, 1, kLineHeight, color);
+  return true;
+}
+
+void ChatWindow::drawHistoryLine(const HistoryLine& historyLine, int lineIndex, int x, int y) {
+  const TextLine& line = historyLine.line;
+  const bool fromUser =
+      historyLine.messageIndex >= 0 && history_[historyLine.messageIndex].fromUser;
+  if (line.codeBlock) {
+    DrawRectangle(x, y, layoutColumns_ * cellWidth_, kLineHeight, kCodeBg);
+  }
+  for (size_t c = 0; c < line.cells.size(); ++c) {
+    const Cell& cell = line.cells[c];
+    const int cellX = x + static_cast<int>(c) * cellWidth_;
+    const bool selected = isSelected(lineIndex, static_cast<int>(c));
+
+    // One face for everything, as in a terminal: emphasis and the user's
+    // own messages stand out by brightness.
+    Color color = fromUser ? kGreenBright : kGreen;
+    switch (cell.style) {
+      case CellStyle::Bold:
+      case CellStyle::Link:
+        color = kGreenBright;
+        break;
+      case CellStyle::Decoration:
+        color = kGreenDim;
+        break;
+      case CellStyle::Code:
+      case CellStyle::Plain:
+        break;
+    }
+    if (selected) {
+      DrawRectangle(cellX, y, cellWidth_, kLineHeight, kGreen);
+      color = kBg;
+    } else if (cell.style == CellStyle::Code && !line.codeBlock) {
+      DrawRectangle(cellX, y, cellWidth_, kLineHeight, kCodeBg);
+    }
+
+    int glyphBytes = 0;
+    const int codepoint = GetCodepointNext(cell.glyph.c_str(), &glyphBytes);
+    if (codepoint != ' ' && !drawBoxGlyph(codepoint, cellX, y, color)) {
+      DrawTextCodepoint(font_, codepoint, {static_cast<float>(cellX), static_cast<float>(y)},
+                        kFontSize, color);
+    }
+    if (cell.style == CellStyle::Link) {
+      DrawLine(cellX, y + kLineHeight - 1, cellX + cellWidth_, y + kLineHeight - 1, color);
+    }
+  }
+}
+
+void ChatWindow::drawHistory(int x, int y, int width, int height) {
+  layoutHistory(std::max(1, (width - 2 * kPadding) / cellWidth_));
+
+  const Rectangle area{static_cast<float>(x), static_cast<float>(y), static_cast<float>(width),
+                       static_cast<float>(height)};
+  const Vector2 mouse = GetMousePosition();
+  const bool hovered = CheckCollisionPointRec(mouse, area);
+  SetMouseCursor(hovered || selecting_ ? MOUSE_CURSOR_IBEAM : MOUSE_CURSOR_DEFAULT);
+
+  const int contentHeight = static_cast<int>(historyLines_.size()) * kLineHeight;
   const float maxScroll = static_cast<float>(contentHeight > height ? contentHeight - height : 0);
-  scrollOffset_ -= GetMouseWheelMove() * 3 * lineHeight;
-  if (scrollOffset_ < 0) scrollOffset_ = 0;
-  if (scrollOffset_ > maxScroll) scrollOffset_ = maxScroll;
+  scrollOffset_ -= GetMouseWheelMove() * 3 * kLineHeight;
+  if (selecting_ && mouse.y < area.y) scrollOffset_ -= kLineHeight / 2.0f;
+  if (selecting_ && mouse.y > area.y + area.height) scrollOffset_ += kLineHeight / 2.0f;
+  scrollOffset_ = std::clamp(scrollOffset_, 0.0f, maxScroll);
+
+  if (hovered && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+    selecting_ = true;
+    selectionAnchor_ = selectionFocus_ = gridPosAt(mouse, x, y);
+  }
+  if (selecting_) {
+    selectionFocus_ = gridPosAt(mouse, x, y);
+    if (!IsMouseButtonDown(MOUSE_BUTTON_LEFT)) selecting_ = false;
+  }
+  const bool controlDown = IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_RIGHT_CONTROL);
+  if (controlDown && IsKeyPressed(KEY_C) && selectionAnchor_ != selectionFocus_) {
+    copySelection();
+  }
 
   BeginScissorMode(x, y, width, height);
   DrawRectangle(x, y, width, height, kBg);
-  int drawY = y - static_cast<int>(scrollOffset_);
-  for (const auto& line : lines) {
-    if (drawY + lineHeight >= y && drawY <= y + height) {
-      const Color color = line.fromUser ? kGreen : RAYWHITE;
-      DrawTextEx(font_, line.text.c_str(), {static_cast<float>(x + kPadding), static_cast<float>(drawY)},
-                 static_cast<float>(fontSize), spacing, color);
-    }
-    drawY += lineHeight;
+  const int firstVisible = static_cast<int>(scrollOffset_) / kLineHeight;
+  for (int i = std::max(0, firstVisible); i < static_cast<int>(historyLines_.size()); ++i) {
+    const int drawY = y + i * kLineHeight - static_cast<int>(scrollOffset_);
+    if (drawY > y + height) break;
+    drawHistoryLine(historyLines_[i], i, x + kPadding, drawY);
   }
   EndScissorMode();
   DrawRectangleLines(x, y, width, height, kGreenDim);
@@ -339,9 +504,8 @@ std::string ChatWindow::clipboardLabel(int maxWidth) const {
   }
   const std::string prefix = "clipboard: \"";
   const std::string suffix = "\"";
-  const float fontSize = 16.0f;
   auto fits = [&](const std::string& text) {
-    return MeasureTextEx(font_, text.c_str(), fontSize, 1.0f).x <= maxWidth;
+    return MeasureTextEx(font_, text.c_str(), kFontSize, kTextSpacing).x <= maxWidth;
   };
   if (fits(prefix + flat + suffix)) {
     return prefix + flat + suffix;
@@ -377,16 +541,18 @@ void ChatWindow::update() {
 
   if (clipboardOfferShown_) {
     const std::string label = clipboardLabel(screenW - 2 * kPadding);
-    GuiLabel({kPadding, static_cast<float>(topY), screenW - 2.0f * kPadding, 20}, label.c_str());
-    topY += 24;
-    if (GuiButton({kPadding, static_cast<float>(topY), 100, 24}, "Include")) {
+    GuiLabel({kPadding, static_cast<float>(topY), screenW - 2.0f * kPadding, kLabelHeight},
+             label.c_str());
+    topY += kLabelHeight + 4;
+    if (GuiButton({kPadding, static_cast<float>(topY), 100, kPresetButtonHeight}, "Include")) {
       clipboardIncluded_ = true;
       clipboardOfferShown_ = false;
     }
-    if (GuiButton({kPadding + 110, static_cast<float>(topY), 100, 24}, "Dismiss")) {
+    if (GuiButton({kPadding + 110, static_cast<float>(topY), 100, kPresetButtonHeight},
+                  "Dismiss")) {
       clipboardOfferShown_ = false;
     }
-    topY += 24 + kPadding;
+    topY += kPresetButtonHeight + kPadding;
   }
 
   const std::vector<Rectangle> presetRects = layoutPresetButtons(screenW - 2 * kPadding);
@@ -394,14 +560,14 @@ void ChatWindow::update() {
       presetRects.empty() ? 0 : static_cast<int>(presetRects.back().y) + kPresetButtonHeight + kPadding;
 
   const int historyBottom = screenH - kInputHeight - 2 * kPadding -
-                              (lastError_.empty() ? 0 : 20) - presetAreaHeight;
+                              (lastError_.empty() ? 0 : kLabelHeight) - presetAreaHeight;
   drawHistory(kPadding, topY, screenW - 2 * kPadding, historyBottom - topY);
 
   int inputY = historyBottom + kPadding;
   if (!lastError_.empty()) {
     DrawTextEx(font_, lastError_.c_str(), {static_cast<float>(kPadding), static_cast<float>(inputY)},
-               14, 1.0f, kAmberError);
-    inputY += 20;
+               kFontSize, kTextSpacing, kAmberError);
+    inputY += kLabelHeight;
   }
 
   const bool sending = pendingSend_ != nullptr;

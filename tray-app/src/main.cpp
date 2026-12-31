@@ -15,7 +15,9 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <functional>
+#include <memory>
 #include <thread>
 
 namespace {
@@ -34,7 +36,13 @@ int main(int argc, char** argv) {
     return 0;
   }
 
-  wikitray::Config cfg = wikitray::Config::load();
+  wikitray::Config cfg;
+  try {
+    cfg = wikitray::Config::load();
+  } catch (const std::exception& error) {
+    std::fprintf(stderr, "wiki-tray: %s\n", error.what());
+    return 1;
+  }
 
   // Declared before the tray so both outlive the D-Bus thread whose
   // callbacks reference them.
@@ -42,14 +50,24 @@ int main(int argc, char** argv) {
   std::atomic<bool> showRequested{false};
 
   // Requesting this bus name IS the single-instance check — a second
-  // process throws here if one is already running.
-  wikitray::TrayIcon tray(
-      kTrayServiceName,
-      [&showRequested, &idleWait] {
-        showRequested = true;
-        idleWait.wake();
-      },
-      [&idleWait] { idleWait.wake(); });
+  // process throws here if one is already running, and instead of
+  // starting brings the running instance's window up.
+  std::unique_ptr<wikitray::TrayIcon> trayIcon;
+  try {
+    trayIcon = std::make_unique<wikitray::TrayIcon>(
+        kTrayServiceName,
+        [&showRequested, &idleWait] {
+          showRequested = true;
+          idleWait.wake();
+        },
+        [&idleWait] { idleWait.wake(); });
+  } catch (const sdbus::Error& error) {
+    if (!wikitray::TrayIcon::isAlreadyRunningError(error)) throw;
+    std::fputs("wiki-tray: already running; showing its window instead\n", stderr);
+    wikitray::TrayIcon::activateRunningInstance(kTrayServiceName);
+    return 0;
+  }
+  wikitray::TrayIcon& tray = *trayIcon;
 
   wikitray::GlobalHotkey hotkey(cfg.hotkey);
   if (!hotkey.grabbed()) {
