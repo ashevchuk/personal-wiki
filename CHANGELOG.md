@@ -8,6 +8,13 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+### Added
+
+- `POST /mcp/agent`: `search_documents`, `list_documents` and
+  `get_document` report each document's visibility, and
+  `search_documents`/`list_documents` take an optional `visibility`
+  filter (`public` or `private`).
+
 ## [0.26.3] - 2026-12-17
 
 ### Changed

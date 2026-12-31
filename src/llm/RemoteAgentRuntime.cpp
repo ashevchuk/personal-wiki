@@ -44,6 +44,20 @@ constexpr const char* kDefaultSystemPrompt =
 // swap them for plain markdown emphasis instead of handing a model raw
 // non-printable bytes, same substitution AgentRuntime.cpp's own
 // snippetForModel() already does for the identical reuse case.
+// Reads the optional "visibility" filter; false when present but not one
+// of the two values, so the model gets a correctable error instead of a
+// silently ignored filter.
+bool readVisibilityFilter(const nlohmann::json& args, index::SearchQuery& q) {
+  if (!args.contains("visibility")) return true;
+  const std::string value = args["visibility"].get<std::string>();
+  if (value != "public" && value != "private") return false;
+  q.visibility = value;
+  return true;
+}
+
+constexpr const char* kBadVisibilityError =
+    "error: 'visibility' must be \"public\" or \"private\"";
+
 std::string snippetForModel(const index::SearchResultItem& item) {
   if (!item.snippetIsHighlighted) return item.snippet;
   std::string out;
@@ -67,6 +81,11 @@ nlohmann::json toolSchemas() {
         {"type", "array"}, {"description", desc}, {"items", {{"type", "string"}}}};
   };
 
+  const nlohmann::json visibilityProp{
+      {"type", "string"},
+      {"enum", nlohmann::json::array({"public", "private"})},
+      {"description", "Only documents with this visibility"}};
+
   nlohmann::json tools = nlohmann::json::array();
   tools.push_back({
       {"type", "function"},
@@ -82,20 +101,24 @@ nlohmann::json toolSchemas() {
           {"properties",
            {{"query", strProp("Search text")},
             {"tags", arrStr("Require all of these tags; each includes its subtags")},
-            {"type", strProp("Filter by document type")}}},
+            {"type", strProp("Filter by document type")},
+            {"visibility", visibilityProp}}},
           {"required", nlohmann::json::array({"query"})}}}}},
   });
   tools.push_back({
       {"type", "function"},
       {"function",
        {{"name", "list_documents"},
-        {"description", "Browse documents without a search query."},
+        {"description",
+         "Browse documents without a search query, newest first. Each result "
+         "carries its visibility (public or private)."},
         {"parameters",
          {{"type", "object"},
           {"properties",
            {{"tag", strProp("Filter by tag, including its subtags")},
             {"type", strProp("Filter by document type")},
-            {"folder", strProp("Path prefix, e.g. notes/")}}}}}}},
+            {"folder", strProp("Path prefix, e.g. notes/")},
+            {"visibility", visibilityProp}}}}}}},
   });
   tools.push_back({
       {"type", "function"},
@@ -247,11 +270,16 @@ RemoteAgentTurn RemoteAgentRuntime::run(const std::vector<ChatMessage>& history,
                 if (t.is_string()) q.tags.push_back(t.get<std::string>());
               }
             }
+            if (!readVisibilityFilter(args, q)) {
+              messages.push_back(ChatMessage{"tool", kBadVisibilityError, call.id, {}});
+              continue;
+            }
             const auto results = search_.search(q);
             nlohmann::json arr = nlohmann::json::array();
             for (const auto& item : results) {
               arr.push_back(nlohmann::json{{"path", item.path},
                                             {"title", item.title},
+                                            {"visibility", item.visibility},
                                             {"type", item.docType},
                                             {"tags", item.tags},
                                             {"snippet", snippetForModel(item)}});
@@ -274,11 +302,16 @@ RemoteAgentTurn RemoteAgentRuntime::run(const std::vector<ChatMessage>& history,
             if (args.contains("folder") && args["folder"].is_string()) {
               q.folderPrefix = args["folder"].get<std::string>();
             }
+            if (!readVisibilityFilter(args, q)) {
+              messages.push_back(ChatMessage{"tool", kBadVisibilityError, call.id, {}});
+              continue;
+            }
             const auto results = search_.search(q);
             nlohmann::json arr = nlohmann::json::array();
             for (const auto& item : results) {
               arr.push_back(nlohmann::json{{"path", item.path},
                                             {"title", item.title},
+                                            {"visibility", item.visibility},
                                             {"type", item.docType},
                                             {"tags", item.tags}});
             }
@@ -317,6 +350,7 @@ RemoteAgentTurn RemoteAgentRuntime::run(const std::vector<ChatMessage>& history,
             out += "Path: " + record->path + "\n";
             out += "Title: " + record->frontMatter.title + "\n";
             out += "Type: " + record->frontMatter.type + "\n";
+            out += "Visibility: " + record->frontMatter.visibility + "\n";
             out += "Tags: ";
             for (size_t i = 0; i < record->frontMatter.tags.size(); ++i) {
               if (i) out += ", ";

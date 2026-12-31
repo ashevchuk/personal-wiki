@@ -102,6 +102,7 @@ void appendCommonFilterSql(std::ostringstream& sql, const SearchQuery& query) {
   if (query.tag) sql << " AND " << kTagFilterClause;
   for (size_t i = 0; i < query.tags.size(); ++i) sql << " AND " << kTagFilterClause;
   if (query.folderPrefix) sql << " AND substr(d.path, 1, ?) = ?";
+  if (query.visibility) sql << " AND d.visibility = ?";
 }
 
 // Binds parameters for appendCommonFilterSql() above, in the exact same
@@ -115,6 +116,7 @@ void bindCommonFilters(Statement& stmt, int& idx, const SearchQuery& query) {
     stmt.bind(idx++, static_cast<int64_t>(query.folderPrefix->size()));
     stmt.bind(idx++, *query.folderPrefix);
   }
+  if (query.visibility) stmt.bind(idx++, *query.visibility);
 }
 
 #ifdef WIKI_ENABLE_SQLITE_VEC

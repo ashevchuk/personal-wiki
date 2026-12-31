@@ -31,6 +31,9 @@ struct SearchQuery {
   // "notes/sub/bar.md" alike. Used by the MCP list_documents tool's
   // `folder` parameter.
   std::optional<std::string> folderPrefix;
+  // Narrows to one visibility value ("public" or "private"); it can only
+  // remove results, never reveal a private document past includePrivate.
+  std::optional<std::string> visibility;
   // Set true only when the caller is an authenticated admin (HTTP) or the
   // configured MCP scope is "admin" (stdio) — this is what keeps a
   // private document's title/snippet out of results, matching the

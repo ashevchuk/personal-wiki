@@ -39,9 +39,11 @@ class ScriptedChatClient : public llm::ChatClient {
  public:
   std::vector<llm::ChatCompletion> replies;
   std::size_t index = 0;
+  std::vector<llm::ChatMessage> lastMessages;
 
-  llm::ChatCompletion complete(const std::vector<llm::ChatMessage>&, const nlohmann::json&,
-                               const llm::ChatDeltaFn&) override {
+  llm::ChatCompletion complete(const std::vector<llm::ChatMessage>& messages,
+                               const nlohmann::json&, const llm::ChatDeltaFn&) override {
+    lastMessages = messages;
     if (index >= replies.size()) {
       llm::ChatCompletion done;
       done.content = "done";
@@ -339,4 +341,66 @@ TEST_CASE("RemoteAgentRuntime: complete_task on a non-task is fed back to the mo
   REQUIRE(entries.size() == 1);
   REQUIRE_FALSE(entries[0].success);
   REQUIRE(entries[0].detail == "not a task");
+}
+
+TEST_CASE("RemoteAgentRuntime: list_documents and search_documents report and filter by "
+          "visibility",
+          "[RemoteAgentRuntime]") {
+  Fixture f;
+  vault::DocumentInput pub;
+  pub.title = "Public Gadget";
+  pub.visibility = "public";
+  pub.body = "gadget notes";
+  f.documents.create("notes/public.md", pub);
+  vault::DocumentInput priv;
+  priv.title = "Private Gadget";
+  priv.visibility = "private";
+  priv.body = "gadget notes";
+  f.documents.create("notes/private.md", priv);
+
+  auto toolResult = [&](const std::string& name, const std::string& args) {
+    ScriptedChatClient chat;
+    chat.replies.push_back(toolCall(name, args));
+    chat.replies.push_back(textReply("ok"));
+    llm::RemoteAgentRuntime agent(chat, f.documents, f.search, f.nav, f.calendar,
+                                  f.indexUpdater, f.auditLog, "");
+    agent.run({llm::ChatMessage{"user", "list", "", {}}}, "tray-app");
+    REQUIRE_FALSE(chat.lastMessages.empty());
+    REQUIRE(chat.lastMessages.back().role == "tool");
+    return chat.lastMessages.back().content;
+  };
+
+  SECTION("unfiltered list carries each document's visibility") {
+    const auto arr = nlohmann::json::parse(toolResult("list_documents", "{}"));
+    REQUIRE(arr.size() == 2);
+    for (const auto& item : arr) {
+      const std::string expected =
+          item["path"] == "notes/public.md" ? "public" : "private";
+      REQUIRE(item["visibility"] == expected);
+    }
+  }
+
+  SECTION("list filtered to public") {
+    const auto arr =
+        nlohmann::json::parse(toolResult("list_documents", R"({"visibility":"public"})"));
+    REQUIRE(arr.size() == 1);
+    REQUIRE(arr[0]["path"] == "notes/public.md");
+  }
+
+  SECTION("search filtered to private") {
+    const auto arr = nlohmann::json::parse(
+        toolResult("search_documents", R"({"query":"gadget","visibility":"private"})"));
+    REQUIRE(arr.size() == 1);
+    REQUIRE(arr[0]["path"] == "notes/private.md");
+    REQUIRE(arr[0]["visibility"] == "private");
+  }
+
+  SECTION("an unknown value is a correctable error, not an ignored filter") {
+    REQUIRE(toolResult("list_documents", R"({"visibility":"secret"})").rfind("error:", 0) == 0);
+  }
+
+  SECTION("get_document reports visibility") {
+    REQUIRE(toolResult("get_document", R"({"id_or_path":"notes/public.md"})")
+                .find("Visibility: public\n") != std::string::npos);
+  }
 }

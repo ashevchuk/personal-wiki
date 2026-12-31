@@ -473,7 +473,10 @@ changes one field of an existing task and nothing else; the turn ends right
 after it, as after `create_document`, so the model cannot call it twice and
 close the next occurrence of a recurring task as well. `update_document`
 and `attach_file` are not available, so free text cannot rewrite existing
-content. `get_document` here omits links and backlinks.
+content. `get_document` here omits links and backlinks. Search, list and
+`get_document` results carry each document's visibility;
+`search_documents` and `list_documents` take an optional `visibility`
+filter (`public` or `private`).
 
 Request body: `{"messages": [{"role": "user" | "assistant", "content":
 "..."}, ...]}` — the caller's own plain conversational turns so far (no
