@@ -8,6 +8,8 @@ binaries — check a running/built copy with `wiki-server --version` or
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-31
+
 ### Added
 
 - `POST /mcp/agent`: `search_documents`, `list_documents` and
